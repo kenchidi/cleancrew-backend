@@ -1,20 +1,29 @@
-// ─── server.js ──────────────────────────────────────────────
+/**
+ * CleanCrew API
+ * Express + Supabase + Paystack
+ *
+ * Static assets: public/ only (do not serve repo root).
+ * Env: see .env.example
+ */
+'use strict';
 
 const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const crypto = require('crypto');
+const path = require('path');
 const { createClient } = require('@supabase/supabase-js');
 
 dotenv.config();
 
 const app = express();
 
-// ─── CORS ────────────────────────────────────────────────────
+// ─── Middleware ───────────────────────────────────────────────
 app.use(cors());
 app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ extended: true, limit: '3mb' }));
-app.use(express.static(__dirname));
+// Public site + app UI only — never expose server.js, .env, or migrations
+app.use(express.static(path.join(__dirname, 'public')));
 
 // ─── SUPABASE ────────────────────────────────────────────────
 
@@ -106,7 +115,7 @@ const PLANS = {
     },
 
     starter: {
-        amount: 1250000,
+        amount: 750000,
         name: 'Unlimited',
         features:
             'Unlimited jobs, clients, staff, invoices, WhatsApp & inventory',
@@ -911,7 +920,7 @@ async function canCreateJob(userId) {
         creditBalance
     });
 
-    // 1) Unlimited plans: starter (₦12,500 "Unlimited"), professional, enterprise
+    // 1) Unlimited plans: starter (₦7,500 "Unlimited"), professional, enterprise
     // Frontend sells subscribeToPlan('starter') as Unlimited — must unlock fully.
     if (
         active &&
@@ -965,7 +974,7 @@ async function canCreateJob(userId) {
         free_remaining: 0,
         credits: 0,
         message:
-            "You've used all 25 free jobs and have no credits remaining. Buy credits or upgrade to Unlimited (₦12,500/mo)."
+            "You've used all 25 free jobs and have no credits remaining. Buy credits or upgrade to Unlimited (₦7,500/mo)."
     };
 }
 
