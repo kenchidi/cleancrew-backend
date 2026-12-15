@@ -127,7 +127,11 @@
             function showError(msg) {
                 spin.style.display = 'none';
                 title.textContent = 'Invoice unavailable';
-                sub.innerHTML = '<span class="err">' + msg + '</span>';
+                var span = document.createElement('span');
+                span.className = 'err';
+                span.textContent = msg;
+                sub.innerHTML = '';
+                sub.appendChild(span);
                 body.innerHTML = '<a class="btn secondary" href="https://www.cleancrewapp.com">Go to CleanCrew</a>';
             }
 
@@ -152,19 +156,50 @@
                         ? ('Prepared for ' + data.client)
                         : 'Your document is ready.';
                     var amount = data.amount != null ? Number(data.amount) : null;
-                    var meta = '<div class="meta">';
-                    if (num) meta += '<div><strong>Number</strong> ' + num + '</div>';
-                    if (amount != null && !isNaN(amount)) {
-                        meta += '<div><strong>Amount</strong> NGN ' + Math.round(amount).toLocaleString('en-NG') + '</div>';
+                    if (!data.pdf_url || !/^https?:\/\//i.test(String(data.pdf_url))) {
+                        showError('This invoice PDF link is invalid.');
+                        return;
                     }
-                    if (data.status) meta += '<div><strong>Status</strong> ' + String(data.status).toUpperCase() + '</div>';
-                    meta += '</div>';
-                    body.innerHTML = meta +
-                        '<a class="btn" id="openPdf" href="' + data.pdf_url + '" target="_blank" rel="noopener">Open PDF</a>' +
-                        '<a class="btn secondary" href="' + data.pdf_url + '" download>Download</a>';
+                    var safeUrl = String(data.pdf_url);
+                    body.innerHTML = '';
+                    var metaDiv = document.createElement('div');
+                    metaDiv.className = 'meta';
+                    if (num) {
+                        var d1 = document.createElement('div');
+                        d1.innerHTML = '<strong>Number</strong> ';
+                        d1.appendChild(document.createTextNode(num));
+                        metaDiv.appendChild(d1);
+                    }
+                    if (amount != null && !isNaN(amount)) {
+                        var d2 = document.createElement('div');
+                        d2.innerHTML = '<strong>Amount</strong> ';
+                        d2.appendChild(document.createTextNode('NGN ' + Math.round(amount).toLocaleString('en-NG')));
+                        metaDiv.appendChild(d2);
+                    }
+                    if (data.status) {
+                        var d3 = document.createElement('div');
+                        d3.innerHTML = '<strong>Status</strong> ';
+                        d3.appendChild(document.createTextNode(String(data.status).toUpperCase()));
+                        metaDiv.appendChild(d3);
+                    }
+                    body.appendChild(metaDiv);
+                    var openBtn = document.createElement('a');
+                    openBtn.className = 'btn';
+                    openBtn.id = 'openPdf';
+                    openBtn.href = safeUrl;
+                    openBtn.target = '_blank';
+                    openBtn.rel = 'noopener';
+                    openBtn.textContent = 'Open PDF';
+                    var dlBtn = document.createElement('a');
+                    dlBtn.className = 'btn secondary';
+                    dlBtn.href = safeUrl;
+                    dlBtn.setAttribute('download', '');
+                    dlBtn.textContent = 'Download';
+                    body.appendChild(openBtn);
+                    body.appendChild(dlBtn);
                     // Auto-open PDF shortly (customers expect the file)
                     setTimeout(function () {
-                        try { window.location.href = data.pdf_url; } catch (e) {}
+                        try { window.location.href = safeUrl; } catch (e) {}
                     }, 600);
                 })
                 .catch(function (err) {
