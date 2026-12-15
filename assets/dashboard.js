@@ -1572,6 +1572,8 @@
             if (job.turnaround) payload.turnaround = job.turnaround;
             if (job.discount_type !== undefined) payload.discount_type = job.discount_type;
             if (job.discount_value != null) payload.discount_value = job.discount_value;
+            if (job.pin_token) payload.pin_token = job.pin_token;
+            if (job.owner_pin) payload.owner_pin = job.owner_pin;
 
             return apiFetch('/jobs', {
                     method: 'POST',
@@ -1942,6 +1944,9 @@
             }
             if (typeof renderProfitReport === 'function') {
                 renderProfitReport(typeof jobsData !== 'undefined' ? jobsData : []);
+            }
+            if (typeof refreshControlsDashboard === 'function') {
+                refreshControlsDashboard();
             }
         }
 
@@ -3506,6 +3511,7 @@ async function shareInvoiceWhatsApp(id) {
             var m = now.getMonth();
 
             var modeJobs = (jobs || []).filter(function(j) {
+                if (String(j.status || '').toLowerCase() === 'void') return false;
                 var modeOk = typeof getJobMode === 'function' ? getJobMode(j) === currentServiceType : true;
                 return modeOk && jobMatchesLocationFilter(j);
             });
@@ -3898,6 +3904,7 @@ async function shareInvoiceWhatsApp(id) {
             jobs = jobs || [];
             clients = clients || [];
             var filteredJobs = jobs.filter(function(j) {
+                if (String(j.status || '').toLowerCase() === 'void') return false;
                 return typeof getJobMode === 'function' ? getJobMode(j) === currentServiceType : true;
             });
             // location filter if active
@@ -3956,6 +3963,7 @@ async function shareInvoiceWhatsApp(id) {
             try {
                 var invs = (typeof invoicesData !== 'undefined' && invoicesData) ? invoicesData : [];
                 invs.forEach(function(inv) {
+                    if (String(inv.status || '').toLowerCase() === 'void') return;
                     if (typeof isQuotation === 'function' && isQuotation(inv)) return;
                     var due = Number(inv.amount_due != null ? inv.amount_due : inv.amount) || 0;
                     var paid = Number(inv.amount_paid) || 0;
@@ -4232,6 +4240,17 @@ async function shareInvoiceWhatsApp(id) {
             var body = document.getElementById('jobDetailBody');
             if (body) {
                 var costHtml = buildJobCostSectionHtml(j);
+                var paidVal = Number(j.amount_paid || 0);
+                var balVal = Math.max(0, (Number(j.amount) || 0) - paidVal);
+                var pickupBadge = j.pickup_code
+                    ? '<div><div class="job-detail-label">Pickup code</div><div class="job-detail-value"><span class="pickup-chip">' + opsEsc(j.pickup_code) + '</span></div></div>'
+                    : '';
+                var paySummaryHtml = (Number(j.amount) > 0)
+                    ? '<div><div class="job-detail-label">Payment</div><div class="job-detail-value">' + formatMoneyExact(paidVal) + ' paid · ' + formatMoneyExact(balVal) + ' bal</div></div>'
+                    : '';
+                var voidNoteHtml = (String(j.status || '').toLowerCase() === 'void' && j.void_reason)
+                    ? '<div class="full"><div class="job-detail-label">Void reason</div><div class="job-notes-box">' + opsEsc(j.void_reason) + '</div></div>'
+                    : '';
                 body.innerHTML =
                     '<div class="job-detail-grid">' +
                     '<div><div class="job-detail-label">Client</div><div class="job-detail-value">' + (j.client || '—') + '</div></div>' +
@@ -4239,8 +4258,10 @@ async function shareInvoiceWhatsApp(id) {
                     '<div><div class="job-detail-label">Service</div><div class="job-detail-value">' + (j.service || '—') + '</div></div>' +
                     '<div><div class="job-detail-label">Status</div><div class="job-detail-value"><span class="status-badge ' + (j.status || '') + '">' + (j.status || '—') + '</span></div></div>' +
                     '<div><div class="job-detail-label">Date</div><div class="job-detail-value">' + (j.date || '—') + '</div></div>' +
-                    '<div><div class="job-detail-label">Amount</div><div class="job-detail-value">' + formatMoneyExact(j.amount) + '</div></div>' + jobPricingDetailHtml(j) +
+                    '<div><div class="job-detail-label">Amount</div><div class="job-detail-value">' + formatMoneyExact(j.amount) + '</div></div>' +
+                    paySummaryHtml + pickupBadge + jobPricingDetailHtml(j) +
                     (extra ? '<div class="full"><div class="job-detail-label">' + (mode === 'laundry' ? 'Items' : 'Property') + '</div><div class="job-detail-value">' + extra + '</div></div>' : '') +
+                    voidNoteHtml +
                     '<div class="full"><div class="job-detail-label">Notes</div>' +
                     '<div class="job-notes-box' + (hasNotes ? '' : ' empty') + '">' + notesText.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div></div>' +
                     '<div class="full"><div class="job-detail-label">Assigned staff</div><div class="job-detail-value" id="jobDetailStaff">Loading…</div></div>' +
@@ -4256,18 +4277,27 @@ async function shareInvoiceWhatsApp(id) {
                     String(j.client || '').replace(/'/g, "\\'") + '\', \'' + String(j.phone || '').replace(/'/g, "\\'") +
                     '\')">WhatsApp</button>';
                 var statusBtns = '';
-                if (j.status === 'draft') {
-                    statusBtns = '<button type="button" class="btn btn-primary btn-sm" onclick="finishDraftJob(\'' + j.id + '\');">Finish details</button>';
-                } else if (j.status === 'pending') {
-                    statusBtns = '<button type="button" class="btn btn-success btn-sm" onclick="updateJobStatus(\'' + j.id + '\',\'in-progress\');closeJobDetail();">Start job</button>';
-                } else if (j.status === 'in-progress') {
-                    statusBtns = '<button type="button" class="btn btn-success btn-sm" onclick="updateJobStatus(\'' + j.id + '\',\'completed\');closeJobDetail();">Mark complete</button>';
-                } else if (j.status === 'completed' && getJobMode(j) === 'laundry') {
-                    statusBtns = '<button type="button" class="btn btn-primary btn-sm" onclick="markJobCollected(\'' + j.id + '\');closeJobDetail();">Mark collected</button>';
+                var isVoid = String(j.status || '').toLowerCase() === 'void';
+                if (!isVoid) {
+                    if (j.status === 'draft') {
+                        statusBtns = '<button type="button" class="btn btn-primary btn-sm" onclick="finishDraftJob(\'' + j.id + '\');">Finish details</button>';
+                    } else if (j.status === 'pending') {
+                        statusBtns = '<button type="button" class="btn btn-success btn-sm" onclick="updateJobStatus(\'' + j.id + '\',\'in-progress\');closeJobDetail();">Start job</button>';
+                    } else if (j.status === 'in-progress') {
+                        statusBtns = '<button type="button" class="btn btn-success btn-sm" onclick="updateJobStatus(\'' + j.id + '\',\'completed\');closeJobDetail();">Mark complete</button>';
+                    } else if (j.status === 'completed' && getJobMode(j) === 'laundry') {
+                        statusBtns = '<button type="button" class="btn btn-primary btn-sm" onclick="closeJobDetail();markJobCollected(\'' + j.id + '\');">Mark collected</button>';
+                    }
                 }
+                var payBtn = !isVoid
+                    ? '<button type="button" class="btn btn-outline btn-sm" onclick="closeJobDetail();openJobPaymentModal(\'' + j.id + '\')">Record pay</button>'
+                    : '';
+                var printBtn = '<button type="button" class="btn btn-outline btn-sm" onclick="printJobReceipt(\'' + j.id + '\')">Print receipt</button>';
+                var tagsBtn = getJobMode(j) === 'laundry'
+                    ? '<button type="button" class="btn btn-outline btn-sm" onclick="printGarmentTags(\'' + j.id + '\')">Print tags</button>' : '';
                 var receiptBtn = getJobMode(j) === 'laundry'
                     ? '<button type="button" class="btn btn-outline btn-sm" onclick="shareJobReceipt(\'' + j.id + '\')">Share receipt</button>' : '';
-                actions.innerHTML = statusBtns + receiptBtn + tel + wa +
+                actions.innerHTML = statusBtns + payBtn + printBtn + tagsBtn + receiptBtn + tel + wa +
                     '<button type="button" class="btn btn-outline btn-sm" onclick="closeJobDetail()">Close</button>';
             }
 
@@ -4317,9 +4347,17 @@ async function shareInvoiceWhatsApp(id) {
             });
             var modeLabel = currentServiceType === 'laundry' ? 'laundry' : (currentServiceType === 'auto' ? 'auto' : 'cleaning');
 
-            if (filter !== 'all') {
+            if (filter === 'void') {
+                filtered = filtered.filter(function(j) {
+                    return String(j.status || '').toLowerCase() === 'void';
+                });
+            } else if (filter !== 'all') {
                 filtered = filtered.filter(function(j) {
                     return j.status === filter;
+                });
+            } else {
+                filtered = filtered.filter(function(j) {
+                    return String(j.status || '').toLowerCase() !== 'void';
                 });
             }
 
@@ -4367,13 +4405,23 @@ async function shareInvoiceWhatsApp(id) {
             function jobMoreMenu(j) {
                 var phoneEsc = typeof escJsAttr === 'function' ? escJsAttr(j.phone || '') : String(j.phone || '').replace(/'/g, "\\'");
                 var clientEsc = typeof escJsAttr === 'function' ? escJsAttr(j.client || '') : String(j.client || '').replace(/'/g, "\\'");
+                var isVoid = String(j.status || '').toLowerCase() === 'void';
                 var moreItems = '';
                 moreItems += '<button type="button" onclick="event.stopPropagation();openJobDetail(\'' + j.id + '\')">View details</button>';
+                if (!isVoid) {
+                    moreItems += '<button type="button" onclick="event.stopPropagation();openJobPaymentModal(\'' + j.id + '\')">Record payment</button>';
+                }
+                moreItems += '<button type="button" onclick="event.stopPropagation();printJobReceipt(\'' + j.id + '\')">Print receipt</button>';
+                if (getJobMode(j) === 'laundry') {
+                    moreItems += '<button type="button" onclick="event.stopPropagation();printGarmentTags(\'' + j.id + '\')">Print garment tags</button>';
+                }
                 moreItems += '<button type="button" onclick="event.stopPropagation();sendSingleWhatsApp(\'' + clientEsc + '\', \'' + phoneEsc + '\')">WhatsApp</button>';
-                if (j.status === 'draft' || j.status === 'pending' || j.status === 'in-progress') {
+                if (!isVoid && (j.status === 'draft' || j.status === 'pending' || j.status === 'in-progress')) {
                     moreItems += '<button type="button" class="danger" onclick="event.stopPropagation();updateJobStatus(\'' + j.id + '\', \'cancelled\')">Cancel job</button>';
                 }
-                moreItems += '<button type="button" class="danger" onclick="event.stopPropagation();deleteJobItem(\'' + j.id + '\')">Delete</button>';
+                if (!isVoid) {
+                    moreItems += '<button type="button" class="danger" onclick="event.stopPropagation();deleteJobItem(\'' + j.id + '\')">Void order</button>';
+                }
                 return moreItems;
             }
 
@@ -4526,7 +4574,7 @@ async function shareInvoiceWhatsApp(id) {
             }
             tbody.innerHTML = list.map(function(c, i) {
                 var clientJobs = jobsData ? jobsData.filter(function(j) {
-                    return j.client === c.name;
+                    return String(j.status || '').toLowerCase() !== 'void' && j.client === c.name;
                 }) : [];
                 var totalSpent = clientJobs.filter(function(j) {
                     return j.status === 'completed' || j.status === 'delivered' || j.status === 'collected';
@@ -4917,6 +4965,9 @@ async function shareInvoiceWhatsApp(id) {
                     var docFilter = document.getElementById('invoiceDocFilter');
                     var filterVal = docFilter ? docFilter.value : 'all';
                     var list = (invoices || []).filter(function(inv) {
+                        var isVoid = String(inv.status || '').toLowerCase() === 'void';
+                        if (filterVal === 'void') return isVoid;
+                        if (isVoid) return false;
                         if (filterVal === 'quotation') return isQuotation(inv);
                         if (filterVal === 'invoice') return !isQuotation(inv);
                         return true;
@@ -4929,8 +4980,9 @@ async function shareInvoiceWhatsApp(id) {
                         var date = inv.date ? new Date(inv.date).toLocaleDateString('en-NG') : 'N/A';
                         var amountDue = inv.amount_due != null ? inv.amount_due : (inv.amount || 0);
                         var amountPaid = inv.amount_paid != null ? inv.amount_paid : (inv.status === 'paid' ? amountDue : 0);
-                        var status = isQuotation(inv) ? 'quotation' : (inv.status === 'overdue' ? 'overdue' : deriveInvoiceStatus(amountDue, amountPaid));
-                        if (status !== 'quotation' && status === 'unpaid' && inv.status === 'pending') status = 'unpaid';
+                        var isVoidInv = String(inv.status || '').toLowerCase() === 'void';
+                        var status = isVoidInv ? 'void' : (isQuotation(inv) ? 'quotation' : (inv.status === 'overdue' ? 'overdue' : deriveInvoiceStatus(amountDue, amountPaid)));
+                        if (!isVoidInv && status !== 'quotation' && status === 'unpaid' && inv.status === 'pending') status = 'unpaid';
 
                         var statusColors = {
                             unpaid: 'background:#FEF3C7;color:#92400E;',
@@ -4938,48 +4990,61 @@ async function shareInvoiceWhatsApp(id) {
                             partial: 'background:#DBEAFE;color:#1E40AF;',
                             paid: 'background:#D1FAE5;color:#065F46;',
                             overdue: 'background:#FEE2E2;color:#991B1B;',
-                            quotation: 'background:#EDE9FE;color:#5B21B6;'
+                            quotation: 'background:#EDE9FE;color:#5B21B6;',
+                            void: 'background:#FEE2E2;color:#991B1B;'
                         };
                         var statusColor = statusColors[status] || statusColors.unpaid;
                         var paidLabel = amountPaid > 0 ?
                             '<br><span style="font-size:11px;color:var(--slate);">Paid ' + formatMoney(amountPaid) + '</span>' :
                             '';
+                        var voidLabel = (isVoidInv && inv.void_reason) ?
+                            '<br><span style="font-size:11px;color:#991B1B;">Void: ' + opsEsc(inv.void_reason) + '</span>' : '';
 
                         var pdfStatus = inv.pdf_url ? '<span class="invoice-pdf-status generated">✅ PDF</span>' :
                             '<span class="invoice-pdf-status not-generated">⏳ Not generated</span>';
 
                         var invId = escJsAttr(inv.id);
                         var actions = '<div class="inv-actions" onclick="event.stopPropagation()">';
-                        if (isQuotation(inv)) {
-                            var qs = typeof getQuoteStatus === 'function' ? getQuoteStatus(inv) : 'draft';
-                            if (qs === 'draft') {
-                                actions += '<button type="button" class="btn btn-outline btn-sm" onclick="setQuoteStatus(\'' + invId + '\', \'sent\')">Mark sent</button>';
+                        if (!isVoidInv) {
+                            if (isQuotation(inv)) {
+                                var qs = typeof getQuoteStatus === 'function' ? getQuoteStatus(inv) : 'draft';
+                                if (qs === 'draft') {
+                                    actions += '<button type="button" class="btn btn-outline btn-sm" onclick="setQuoteStatus(\'' + invId + '\', \'sent\')">Mark sent</button>';
+                                }
+                                if (qs === 'sent' || qs === 'draft') {
+                                    actions += '<button type="button" class="btn btn-outline btn-sm" onclick="setQuoteStatus(\'' + invId + '\', \'approved\')">Approve</button>';
+                                }
+                                if (qs === 'approved' || qs === 'sent' || qs === 'draft') {
+                                    actions += '<button type="button" class="btn btn-primary btn-sm" onclick="convertQuotationToInvoice(\'' + invId + '\')">→ Invoice</button>';
+                                }
+                                actions += '<button type="button" class="btn btn-outline btn-sm" onclick="editInvoice(\'' + invId + '\')">Edit</button>';
+                            } else {
+                                if (status !== 'paid') {
+                                    actions += '<button type="button" class="btn btn-success btn-sm" onclick="openRecordPayment(\'' + invId + '\')">Record pay</button>';
+                                    actions += '<button type="button" class="btn btn-outline btn-sm" onclick="editInvoice(\'' + invId + '\')">Edit</button>';
+                                } else {
+                                    actions += '<button type="button" class="btn btn-outline btn-sm" onclick="openRecordPayment(\'' + invId + '\')">Payments</button>';
+                                }
                             }
-                            if (qs === 'sent' || qs === 'draft') {
-                                actions += '<button type="button" class="btn btn-outline btn-sm" onclick="setQuoteStatus(\'' + invId + '\', \'approved\')">Approve</button>';
+                            actions += '<button type="button" class="btn btn-whatsapp btn-sm" onclick="shareInvoiceWhatsApp(\'' + invId + '\')">WhatsApp</button>';
+                            if (inv.pdf_url) {
+                                actions += '<button type="button" class="btn btn-outline btn-sm" onclick="window.open(\'' + escJsAttr(inv.pdf_url) + '\',\'_blank\')">View PDF</button>';
+                            } else {
+                                actions += '<button type="button" class="btn btn-primary btn-sm" onclick="generateInvoicePDF(\'' + invId + '\')">PDF</button>';
                             }
-                            if (qs === 'approved' || qs === 'sent' || qs === 'draft') {
-                                actions += '<button type="button" class="btn btn-primary btn-sm" onclick="convertQuotationToInvoice(\'' + invId + '\')">→ Invoice</button>';
-                            }
-                            actions += '<button type="button" class="btn btn-outline btn-sm" onclick="editInvoice(\'' + invId + '\')">Edit</button>';
-                        } else if (status !== 'paid') {
-                            actions += '<button type="button" class="btn btn-success btn-sm" onclick="openRecordPayment(\'' + invId + '\')">Record pay</button>';
-                            actions += '<button type="button" class="btn btn-outline btn-sm" onclick="editInvoice(\'' + invId + '\')">Edit</button>';
-                        }
-                        actions += '<button type="button" class="btn btn-whatsapp btn-sm" onclick="shareInvoiceWhatsApp(\'' + invId + '\')">WhatsApp</button>';
-                        if (inv.pdf_url) {
-                            actions += '<button type="button" class="btn btn-outline btn-sm" onclick="window.open(\'' + escJsAttr(inv.pdf_url) + '\',\'_blank\')">View PDF</button>';
+                            actions += '<button type="button" class="btn btn-danger btn-sm" onclick="deleteInvoiceItem(\'' + invId + '\')">Void</button>';
                         } else {
-                            actions += '<button type="button" class="btn btn-primary btn-sm" onclick="generateInvoicePDF(\'' + invId + '\')">PDF</button>';
+                            if (inv.pdf_url) {
+                                actions += '<button type="button" class="btn btn-outline btn-sm" onclick="window.open(\'' + escJsAttr(inv.pdf_url) + '\',\'_blank\')">View PDF</button>';
+                            }
                         }
-                        actions += '<button type="button" class="btn btn-danger btn-sm" onclick="deleteInvoiceItem(\'' + invId + '\')">Delete</button>';
                         actions += '</div>';
 
                         return '<tr>' +
                             '<td>' + (i + 1) + '</td>' +
                             '<td><strong>' + (inv.number || inv.invoice_numb || 'N/A') + '</strong><br>' + pdfStatus + '</td>' +
                             '<td>' + (inv.client || 'N/A') + '</td>' +
-                            '<td><strong>' + formatMoney(amountDue) + '</strong>' + paidLabel + '</td>' +
+                            '<td><strong>' + formatMoney(amountDue) + '</strong>' + paidLabel + voidLabel + '</td>' +
                             '<td><span style="padding:2px 10px;border-radius:100px;font-size:10px;font-weight:700;' + statusColor + '">' + status + '</span></td>' +
                             '<td>' + date + '</td>' +
                             '<td>' + actions + '</td>' +
@@ -4988,7 +5053,7 @@ async function shareInvoiceWhatsApp(id) {
                 })
                 .catch(function(e) {
                     console.error('Failed to render invoices:', e);
-                    var tb = document.getElementById('invoicesTable'); if (tb) tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--red);">' + ((err && err.message) || 'Failed to load invoices') + '</td></tr>';
+                    var tb = document.getElementById('invoicesTable'); if (tb) tb.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--red);">' + ((e && e.message) || 'Failed to load invoices') + '</td></tr>';
                 });
         }
 
@@ -5091,38 +5156,66 @@ async function shareInvoiceWhatsApp(id) {
                 });
         }
 
+        function completeJobCollection(id, payload) {
+            var j = (typeof findJobById === 'function') ? findJobById(id) : null;
+            return apiFetch('/jobs/' + encodeURIComponent(id) + '/collect', {
+                method: 'POST',
+                body: JSON.stringify(payload || {})
+            })
+            .then(function(res) {
+                if (!res.ok) return parseApiError(res);
+                return res.json();
+            })
+            .then(function() {
+                showToast('Marked as collected — customer picked up', 'success');
+                closeModal();
+                renderAll();
+                if (!j) return;
+                var raw = String(j.phone || '').replace(/\D/g, '');
+                if (raw.length < 10) return;
+                var name = j.client || 'Customer';
+                if (!confirm('Send WhatsApp pickup confirmation to ' + name + '?')) return;
+                var phone = raw;
+                if (phone.startsWith('0')) phone = '234' + phone.slice(1);
+                if (!phone.startsWith('234') && phone.length >= 10) phone = '234' + phone;
+                var text = 'Hi ' + name + ', this confirms your laundry has been collected from our shop. Thank you for choosing us!';
+                window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text), '_blank');
+            });
+        }
+
         function markJobCollected(id) {
             var j = (typeof findJobById === 'function') ? findJobById(id) : null;
-            updateJob(id, { status: 'collected' })
-                .then(function() {
-                    showToast('Marked as collected — customer picked up', 'success');
-                    renderAll();
-                    if (!j) return;
-                    var raw = String(j.phone || '').replace(/\D/g, '');
-                    if (raw.length < 10) return;
-                    var name = j.client || 'Customer';
-                    if (!confirm('Send WhatsApp pickup confirmation to ' + name + '?')) return;
-                    var phone = raw;
-                    if (phone.startsWith('0')) phone = '234' + phone.slice(1);
-                    if (!phone.startsWith('234') && phone.length >= 10) phone = '234' + phone;
-                    var text = 'Hi ' + name + ', this confirms your laundry has been collected from our shop. Thank you for choosing us!';
-                    window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(text), '_blank');
-                })
-                .catch(function(e) {
+            var needsCode = businessSettings && businessSettings.controls && businessSettings.controls.require_pickup_code !== false && j && j.pickup_code;
+            if (!needsCode) {
+                completeJobCollection(id, {}).catch(function(e) {
                     showToast((e && e.message) || 'Failed to mark collected', 'error');
                 });
+                return;
+            }
+            modalType = 'collect-job';
+            document.getElementById('modalTitle').innerHTML = 'Confirm customer pickup';
+            document.getElementById('modalForm').reset();
+            var f = document.getElementById('modalFormFields');
+            f.innerHTML =
+                '<input type="hidden" id="collectJobId" value="' + String(id).replace(/"/g, '') + '" />' +
+                '<p class="full-width" style="font-size:13px;color:var(--slate);margin:0;">Ask <strong>' + opsEsc((j && j.client) || 'the customer') + '</strong> for the 4-digit pickup code on their receipt or WhatsApp message.</p>' +
+                '<div class="form-group full-width"><label>4-digit pickup code</label><input type="text" id="collectPickupCode" inputmode="numeric" maxlength="6" placeholder="e.g. 4829" autocomplete="off" /></div>' +
+                (hasOwnerPin ? '<div class="form-group full-width"><label>Or Owner PIN override (if customer lost receipt)</label><input type="password" id="collectOwnerPin" inputmode="numeric" maxlength="6" placeholder="Leave blank if using pickup code" autocomplete="off" /></div>' : '');
+            document.getElementById('modalOverlay').classList.add('active');
         }
 
         function deleteJobItem(id) {
-            if (!confirm('Delete this job?')) return;
-            deleteJob(id)
-                .then(function() {
-                    showToast('Job deleted', 'success');
-                    renderAll();
-                })
-                .catch(function() {
-                    showToast('Failed to delete job', 'error');
-                });
+            var j = (typeof findJobById === 'function') ? findJobById(id) : null;
+            modalType = 'void-job';
+            document.getElementById('modalTitle').innerHTML = 'Void order';
+            document.getElementById('modalForm').reset();
+            var f = document.getElementById('modalFormFields');
+            f.innerHTML =
+                '<input type="hidden" id="voidTargetId" value="' + String(id).replace(/"/g, '') + '" />' +
+                '<p class="full-width" style="font-size:13px;color:var(--slate);margin:0;">Voiding keeps <strong>' + opsEsc((j && (j.order_number || j.client)) || 'this order') + '</strong> in your audit log so order numbers never go missing. Credits are not refunded.</p>' +
+                '<div class="form-group full-width"><label>Reason for voiding *</label><input type="text" id="voidReason" required maxlength="250" placeholder="e.g. Duplicate entry, customer cancelled" /></div>' +
+                (hasOwnerPin ? '<div class="form-group full-width"><label>Owner PIN *</label><input type="password" id="voidOwnerPin" inputmode="numeric" maxlength="6" required placeholder="4–6 digit PIN" autocomplete="off" /></div>' : '');
+            document.getElementById('modalOverlay').classList.add('active');
         }
 
 
@@ -5282,20 +5375,17 @@ async function shareInvoiceWhatsApp(id) {
 
         function deleteInvoiceItem(id) {
             if (!id) { showToast('Invoice not found', 'error'); return; }
-            if (!confirm('Delete this invoice? This cannot be undone.')) return;
-            fetch(API_URL + '/invoices/' + id, {
-                    method: 'DELETE',
-                    headers: getHeaders()
-                })
-                .then(function(res) {
-                    if (!res.ok) return parseApiError(res);
-                    showToast('Invoice deleted', 'success');
-                    renderInvoices();
-                })
-                .catch(function(e) {
-                    console.error('deleteInvoice', e);
-                    showToast((e && e.message) || 'Failed to delete invoice', 'error');
-                });
+            var inv = findInvoiceById(id);
+            modalType = 'void-invoice';
+            document.getElementById('modalTitle').innerHTML = 'Void invoice / quotation';
+            document.getElementById('modalForm').reset();
+            var f = document.getElementById('modalFormFields');
+            f.innerHTML =
+                '<input type="hidden" id="voidTargetId" value="' + String(id).replace(/"/g, '') + '" />' +
+                '<p class="full-width" style="font-size:13px;color:var(--slate);margin:0;">Voiding keeps <strong>' + opsEsc((inv && (inv.number || inv.client)) || 'this document') + '</strong> in your audit trail so payment history is never lost.</p>' +
+                '<div class="form-group full-width"><label>Reason for voiding *</label><input type="text" id="voidReason" required maxlength="250" placeholder="e.g. Entered twice, customer changed scope" /></div>' +
+                (hasOwnerPin ? '<div class="form-group full-width"><label>Owner PIN *</label><input type="password" id="voidOwnerPin" inputmode="numeric" maxlength="6" required placeholder="4–6 digit PIN" autocomplete="off" /></div>' : '');
+            document.getElementById('modalOverlay').classList.add('active');
         }
 
         function deleteInventory(id) {
@@ -5378,7 +5468,8 @@ const DEFAULT_BUSINESS_SETTINGS = {
     utc_offset_minutes: 60, // Lagos (UTC+1). Use 0 for Ghana.
     tax: { enabled: false, rate: 7.5, label: 'VAT' },
     express: { next24_pct: 50, sameday_pct: 100 },
-    turnaround: { standard_days: 3, cutoff_time: '14:00', closed_weekdays: [0], holidays: [] }
+    turnaround: { standard_days: 3, cutoff_time: '14:00', closed_weekdays: [0], holidays: [] },
+    controls: { max_discount_pct: 10, require_pin_for_void: true, require_pin_for_discount: true, require_pin_for_refund: true, require_pickup_code: true, receipt_size: '58mm' }
 };
 
 const round2 = function (n) {
@@ -5397,6 +5488,7 @@ function sanitizeBusinessSettings(input) {
     const tax = src.tax && typeof src.tax === 'object' ? src.tax : {};
     const ex = src.express && typeof src.express === 'object' ? src.express : {};
     const ta = src.turnaround && typeof src.turnaround === 'object' ? src.turnaround : {};
+    const ctrl = src.controls && typeof src.controls === 'object' ? src.controls : {};
 
     const prefix = String(src.order_prefix != null ? src.order_prefix : d.order_prefix)
         .toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || d.order_prefix;
@@ -5427,6 +5519,16 @@ function sanitizeBusinessSettings(input) {
             cutoff_time: cutoff,
             closed_weekdays: closed,
             holidays: holidays
+        },
+        controls: {
+            max_discount_pct: round2(clampNumber(ctrl.max_discount_pct, 0, 100, d.controls.max_discount_pct)),
+            require_pin_for_void: ctrl.require_pin_for_void !== false,
+            require_pin_for_discount: ctrl.require_pin_for_discount !== false,
+            require_pin_for_refund: ctrl.require_pin_for_refund !== false,
+            require_pickup_code: ctrl.require_pickup_code !== false,
+            receipt_size: ['58mm', '80mm', 'a4'].indexOf(String(ctrl.receipt_size || '').toLowerCase()) !== -1
+                ? String(ctrl.receipt_size).toLowerCase()
+                : d.controls.receipt_size
         }
     };
 }
@@ -5715,10 +5817,18 @@ function orderNumberPrefix(settings, code, when) {
             var holidays = String((ordEl('ordHolidays') || {}).value || '').split(/[\s,;]+/).filter(Boolean);
             return {
                 order_prefix: (ordEl('ordPrefix') || {}).value || '',
-                utc_offset_minutes: (typeof getUserCountry === 'function' && getUserCountry() === 'GH') ? 0 : 60,
+                utc_offset_minutes: 60,
                 tax: { enabled: !!(ordEl('ordTaxOn') || {}).checked, rate: (ordEl('ordTaxRate') || {}).value, label: (ordEl('ordTaxLabel') || {}).value },
                 express: { next24_pct: (ordEl('ordExp24') || {}).value, sameday_pct: (ordEl('ordExpSame') || {}).value },
-                turnaround: { standard_days: (ordEl('ordStdDays') || {}).value, cutoff_time: (ordEl('ordCutoff') || {}).value, closed_weekdays: closed, holidays: holidays }
+                turnaround: { standard_days: (ordEl('ordStdDays') || {}).value, cutoff_time: (ordEl('ordCutoff') || {}).value, closed_weekdays: closed, holidays: holidays },
+                controls: {
+                    max_discount_pct: (ordEl('ordMaxDiscount') || {}).value,
+                    receipt_size: (ordEl('ordReceiptSize') || {}).value || '58mm',
+                    require_pin_for_void: !!(ordEl('ordPinVoid') || {}).checked,
+                    require_pin_for_discount: !!(ordEl('ordPinDiscount') || {}).checked,
+                    require_pin_for_refund: !!(ordEl('ordPinRefund') || {}).checked,
+                    require_pickup_code: !!(ordEl('ordPickupCode') || {}).checked
+                }
             };
         }
         function refreshOrderSettingsPreview() {
@@ -5741,6 +5851,13 @@ function orderNumberPrefix(settings, code, when) {
                 set('ordHolidays', s.turnaround.holidays.join('\n'));
                 var on = ordEl('ordTaxOn'); if (on) on.checked = !!s.tax.enabled;
                 for (var d = 0; d < 7; d++) { var cb = ordEl('ordClosed' + d); if (cb) cb.checked = s.turnaround.closed_weekdays.indexOf(d) !== -1; }
+                var c = s.controls || {};
+                set('ordMaxDiscount', c.max_discount_pct != null ? c.max_discount_pct : 10);
+                set('ordReceiptSize', c.receipt_size || '58mm');
+                if (ordEl('ordPinVoid')) ordEl('ordPinVoid').checked = c.require_pin_for_void !== false;
+                if (ordEl('ordPinDiscount')) ordEl('ordPinDiscount').checked = c.require_pin_for_discount !== false;
+                if (ordEl('ordPinRefund')) ordEl('ordPinRefund').checked = c.require_pin_for_refund !== false;
+                if (ordEl('ordPickupCode')) ordEl('ordPickupCode').checked = c.require_pickup_code !== false;
                 refreshOrderSettingsPreview();
             });
         }
@@ -5800,8 +5917,12 @@ function orderNumberPrefix(settings, code, when) {
             if (inv) {
                 var due = Number(inv.amount_due != null ? inv.amount_due : inv.amount) || 0, paid = Number(inv.amount_paid) || 0;
                 lines.push('Paid: ' + formatMoneyExact(paid) + ' · Balance: ' + formatMoneyExact(Math.max(0, due - paid)));
+            } else if (Number(j.amount_paid) > 0) {
+                var jPaid = Number(j.amount_paid) || 0;
+                lines.push('Paid: ' + formatMoneyExact(jPaid) + ' · Balance: ' + formatMoneyExact(Math.max(0, (Number(j.amount) || 0) - jPaid)));
             }
             if (j.due_at) lines.push('Ready by: ' + dueLabel(j.due_at));
+            if (j.pickup_code) lines.push('Pickup code: ' + j.pickup_code + ' (show this on collection)');
             lines.push('');
             lines.push('Thank you!');
             return lines.join('\n');
@@ -6990,6 +7111,25 @@ function orderNumberPrefix(settings, code, when) {
                         console.error('Error saving job:', e);
                         var code = e.code || '';
                         var msg = e.message || 'Failed to save job';
+                        if (code === 'PIN_REQUIRED' || code === 'INVALID_PIN') {
+                            authorizeOwnerPinPrompt('discount', msg).then(function(tok) {
+                                if (!tok) return;
+                                jobData.pin_token = tok;
+                                var retryP = (modalType === 'editJob' && jobEditId)
+                                    ? updateJob(jobEditId, jobData)
+                                    : createJob(jobData);
+                                return retryP.then(function() {
+                                    showToast('Saved with Owner PIN approval', 'success');
+                                    closeModal();
+                                    renderAll();
+                                    refreshFreeJobs();
+                                    refreshCredits();
+                                });
+                            }).catch(function(err2) {
+                                showToast((err2 && err2.message) || 'Failed to save job', 'error');
+                            });
+                            return;
+                        }
                         if (code === 'NO_JOBS_REMAINING' || code === 'INSUFFICIENT_CREDITS' ||
                             /free jobs|credits|limit|no jobs remaining/i.test(msg)) {
                             closeModal();
@@ -7189,8 +7329,137 @@ function orderNumberPrefix(settings, code, when) {
                     })
                     .catch(function(e) {
                         console.error('Payment failed:', e);
+                        if (e && (e.code === 'PIN_REQUIRED' || e.code === 'INVALID_PIN')) {
+                            authorizeOwnerPinPrompt(payKind, e.message).then(function(tok) {
+                                if (!tok) return;
+                                payBody.pin_token = tok;
+                                return apiFetch('/invoices/' + encodeURIComponent(invId) + '/payments', { method: 'POST', body: JSON.stringify(payBody) })
+                                    .then(function(r2) { return r2.json().then(function(d2) { if (!r2.ok) throw new Error(d2.error || 'Failed'); return d2; }); })
+                                    .then(function() {
+                                        showToast(payKind === 'refund' ? 'Refund recorded' : 'Balance written off', 'success');
+                                        closeModal();
+                                        renderInvoices();
+                                    });
+                            }).catch(function(err2) {
+                                showToast((err2 && err2.message) || 'Failed to record payment', 'error');
+                            });
+                            return;
+                        }
                         showToast((e && e.message) || 'Failed to record payment', 'error');
                     });
+            } else if (modalType === 'record-job-payment') {
+                var jId = String((document.getElementById('payJobId') || {}).value || '').trim();
+                var jpAmount = parseFloat((document.getElementById('payJobAmount') || {}).value);
+                if (!jId || !(jpAmount > 0)) {
+                    showToast('Enter a valid amount', 'error');
+                    return;
+                }
+                var jpKind = (document.getElementById('payJobKind') || {}).value || 'payment';
+                var jpBody = {
+                    kind: jpKind,
+                    amount: jpAmount,
+                    method: (document.getElementById('payJobMethod') || {}).value || 'cash',
+                    reference: String((document.getElementById('payJobRef') || {}).value || '').trim(),
+                    note: String((document.getElementById('payJobNote') || {}).value || '').trim()
+                };
+                function submitJobPayment(bodyObj) {
+                    return apiFetch('/jobs/' + encodeURIComponent(jId) + '/payments', {
+                        method: 'POST',
+                        body: JSON.stringify(bodyObj)
+                    }).then(function(res) {
+                        return res.json().catch(function() { return {}; }).then(function(data) {
+                            if (!res.ok) {
+                                var err = new Error((data && data.error) || 'Could not record payment');
+                                err.code = data && data.code;
+                                throw err;
+                            }
+                            return data;
+                        });
+                    });
+                }
+                submitJobPayment(jpBody)
+                    .then(function() {
+                        showToast(jpKind === 'refund' ? 'Refund recorded' : 'Job payment recorded', 'success');
+                        closeModal();
+                        renderAll();
+                    })
+                    .catch(function(e) {
+                        if (e && (e.code === 'PIN_REQUIRED' || e.code === 'INVALID_PIN')) {
+                            authorizeOwnerPinPrompt('refund', e.message).then(function(tok) {
+                                if (!tok) return;
+                                jpBody.pin_token = tok;
+                                return submitJobPayment(jpBody).then(function() {
+                                    showToast('Refund recorded', 'success');
+                                    closeModal();
+                                    renderAll();
+                                });
+                            }).catch(function(err2) {
+                                showToast((err2 && err2.message) || 'Failed to record refund', 'error');
+                            });
+                            return;
+                        }
+                        showToast((e && e.message) || 'Failed to record payment', 'error');
+                    });
+            } else if (modalType === 'void-job' || modalType === 'void-invoice') {
+                var targetId = String((document.getElementById('voidTargetId') || {}).value || '').trim();
+                var reason = String((document.getElementById('voidReason') || {}).value || '').trim();
+                var vPin = String((document.getElementById('voidOwnerPin') || {}).value || '').trim();
+                if (!reason) { showToast('Enter a reason for voiding', 'error'); return; }
+                var ep = modalType === 'void-job'
+                    ? ('/jobs/' + encodeURIComponent(targetId) + '/void')
+                    : ('/invoices/' + encodeURIComponent(targetId) + '/void');
+                apiFetch(ep, { method: 'POST', body: JSON.stringify({ reason: reason, owner_pin: vPin || undefined }) })
+                    .then(function(res) {
+                        return res.json().catch(function() { return {}; }).then(function(data) {
+                            if (!res.ok) throw new Error((data && data.error) || 'Could not void');
+                            return data;
+                        });
+                    })
+                    .then(function() {
+                        showToast('Voided and logged in audit trail', 'success');
+                        closeModal();
+                        if (modalType === 'void-job') renderAll();
+                        else renderInvoices();
+                    })
+                    .catch(function(e) {
+                        showToast((e && e.message) || 'Failed to void', 'error');
+                    });
+            } else if (modalType === 'collect-job') {
+                var cJobId = String((document.getElementById('collectJobId') || {}).value || '').trim();
+                var pCode = String((document.getElementById('collectPickupCode') || {}).value || '').trim();
+                var oPin = String((document.getElementById('collectOwnerPin') || {}).value || '').trim();
+                if (!pCode && !oPin) {
+                    showToast('Enter the 4-digit pickup code or Owner PIN override', 'error');
+                    return;
+                }
+                completeJobCollection(cJobId, { pickup_code: pCode || undefined, owner_pin: oPin || undefined })
+                    .catch(function(e) {
+                        showToast((e && e.message) || 'Could not confirm pickup', 'error');
+                    });
+            } else if (modalType === 'cash-close') {
+                var counted = parseFloat((document.getElementById('ccCountedInput') || {}).value);
+                var ccDate = String((document.getElementById('ccDateInput') || {}).value || '').trim();
+                var ccNotes = String((document.getElementById('ccNotesInput') || {}).value || '').trim();
+                if (isNaN(counted) || counted < 0) { showToast('Enter counted cash (0 or more)', 'error'); return; }
+                apiFetch('/cash-close', {
+                    method: 'POST',
+                    body: JSON.stringify({ date: ccDate || undefined, counted_cash: counted, notes: ccNotes })
+                })
+                .then(function(res) {
+                    return res.json().catch(function() { return {}; }).then(function(data) {
+                        if (!res.ok) throw new Error((data && data.error) || 'Could not save cash close');
+                        return data;
+                    });
+                })
+                .then(function(saved) {
+                    var diff = Number(saved.difference || 0);
+                    showToast(diff === 0 ? 'Till balanced — cash close saved' : ('Cash close saved (diff: ' + formatMoneyExact(diff) + ')'), diff === 0 ? 'success' : 'error');
+                    closeModal();
+                    refreshControlsDashboard();
+                })
+                .catch(function(e) {
+                    showToast((e && e.message) || 'Failed to save cash close', 'error');
+                });
             }
         }
 
@@ -7794,3 +8063,333 @@ function orderNumberPrefix(settings, code, when) {
                 }
             });
         });
+
+        // ─── ANTI-THEFT, PRINTABLE RECEIPTS, GARMENT TAGS & CASH CLOSE ───
+        function authorizeOwnerPinPrompt(action, message) {
+            var pin = prompt((message || 'Owner PIN required') + '\n\nEnter your 4–6 digit Owner PIN:');
+            if (pin == null || !String(pin).trim()) return Promise.resolve(null);
+            return apiFetch('/owner-pin/authorize', {
+                method: 'POST',
+                body: JSON.stringify({ pin: String(pin).trim(), action: action || 'risky_action' })
+            }).then(function(res) {
+                return res.json().catch(function() { return {}; }).then(function(data) {
+                    if (!res.ok) throw new Error((data && data.error) || 'Incorrect PIN');
+                    return data.pin_token;
+                });
+            });
+        }
+
+        function openJobPaymentModal(jobId) {
+            var j = findJobById(jobId);
+            if (!j) { showToast('Job not found', 'error'); return; }
+            var due = Number(j.amount || 0);
+            var paid = Number(j.amount_paid || 0);
+            var remaining = Math.max(0, due - paid);
+
+            modalType = 'record-job-payment';
+            document.getElementById('modalTitle').innerHTML = '<svg class="icon"><use href="#ic-wallet"/></svg> Record job payment';
+            document.getElementById('modalForm').reset();
+            var f = document.getElementById('modalFormFields');
+            f.innerHTML =
+                '<input type="hidden" id="payJobId" value="' + String(j.id).replace(/"/g, '') + '" />' +
+                '<div class="form-group full-width"><label>Order / Client</label><input type="text" value="' + opsEsc((jobOrderNo(j) ? jobOrderNo(j) + ' · ' : '') + (j.client || '')) + '" disabled /></div>' +
+                '<div class="form-group"><label>Order total</label><input type="text" value="' + formatMoneyExact(due) + '" disabled /></div>' +
+                '<div class="form-group"><label>Already paid</label><input type="text" value="' + formatMoneyExact(paid) + '" disabled /></div>' +
+                '<div class="form-group full-width"><label>Type</label><select id="payJobKind"><option value="payment">Payment received</option>' +
+                (paid > 0 ? '<option value="refund">Refund to customer</option>' : '') + '</select></div>' +
+                '<div class="form-group"><label>Amount (' + moneySymbol() + ') *</label><input type="number" id="payJobAmount" min="0" step="any" value="' + remaining + '" required /></div>' +
+                '<div class="form-group"><label>Method *</label><select id="payJobMethod"><option value="cash">Cash</option><option value="transfer">Bank transfer</option><option value="pos">POS / card</option><option value="other">Other</option></select></div>' +
+                '<div class="form-group full-width"><label>Reference (optional)</label><input type="text" id="payJobRef" maxlength="80" placeholder="POS / transfer ref" /></div>' +
+                '<div class="form-group full-width"><label>Note (optional)</label><input type="text" id="payJobNote" maxlength="200" placeholder="Optional note" /></div>' +
+                '<div class="form-group full-width"><label>Payment history</label><div id="jobPayHistory" class="pay-history">Loading…</div></div>';
+            document.getElementById('modalOverlay').classList.add('active');
+            loadJobPaymentHistory(String(j.id));
+        }
+
+        function loadJobPaymentHistory(jobId) {
+            var box = document.getElementById('jobPayHistory');
+            if (!box) return;
+            apiFetch('/jobs/' + encodeURIComponent(jobId) + '/payments')
+                .then(function(res) { return res.ok ? res.json() : []; })
+                .then(function(rows) {
+                    if (!rows || !rows.length) { box.textContent = 'No payments recorded yet.'; return; }
+                    var methods = { cash: 'Cash', transfer: 'Transfer', pos: 'POS', other: 'Other' };
+                    box.innerHTML = rows.map(function(r) {
+                        var when = ''; try { when = new Date(r.paid_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); } catch (e) {}
+                        var sign = r.kind === 'refund' ? '−' : '+';
+                        var detail = [r.kind === 'refund' ? 'Refund' : 'Payment', methods[r.method] || '', r.reference || ''].filter(Boolean).join(' · ');
+                        return '<div class="ph-row"><span>' + opsEsc(when) + ' · ' + opsEsc(detail) + '</span><strong>' + sign + formatMoneyExact(r.amount) + '</strong></div>';
+                    }).join('');
+                })
+                .catch(function() { box.textContent = ''; });
+        }
+
+        function makeQrSvgHtml(text, sizePx) {
+            try {
+                if (typeof qrcode !== 'function') return '';
+                var qr = qrcode(0, 'M');
+                qr.addData(String(text || ''));
+                qr.make();
+                var raw = qr.createSvgTag({ cellSize: 3, margin: 1 });
+                return raw.replace('<svg ', '<svg style="width:' + (sizePx || 84) + 'px;height:' + (sizePx || 84) + 'px;" ');
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function openPrintDocument(htmlBody, pageCss) {
+            var w = window.open('', '_blank', 'width=480,height=720');
+            if (!w) { showToast('Allow pop-ups to print receipts/tags', 'error'); return; }
+            w.document.open();
+            w.document.write(
+                '<!DOCTYPE html><html><head><meta charset="utf-8"><title>CleanCrew Print</title>' +
+                '<style>' +
+                '*{box-sizing:border-box}body{margin:0;padding:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#0F172A;background:#fff}' +
+                '.no-print{display:flex;gap:8px;margin-bottom:12px}.no-print button{padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:700;cursor:pointer}' +
+                '.no-print button.pri{background:#1A6DDB;color:#fff;border-color:#1A6DDB}' +
+                '.r-head{text-align:center;border-bottom:1px dashed #64748b;padding-bottom:8px;margin-bottom:8px}' +
+                '.r-head h2{margin:0 0 2px;font-size:15px}.r-meta,.r-items,.r-tot{font-size:12px;line-height:1.45}' +
+                '.r-line{display:flex;justify-content:space-between;gap:8px;margin:2px 0}' +
+                '.r-sep{border-top:1px dashed #64748b;margin:8px 0}' +
+                '.r-bold{font-weight:800;font-size:13px}.r-code{text-align:center;margin:10px 0;padding:8px;border:1.5px solid #0F172A;border-radius:6px}' +
+                '.r-qr{text-align:center;margin-top:8px}' +
+                '.tag-card{border:1.5px dashed #0F172A;border-radius:8px;padding:10px;margin-bottom:10px;page-break-inside:avoid;display:flex;justify-content:space-between;align-items:center;gap:10px}' +
+                (pageCss || '') +
+                '@media print{.no-print{display:none!important}body{padding:0}}' +
+                '</style></head><body>' +
+                '<div class="no-print"><button class="pri" onclick="window.print()">Print now</button><button onclick="window.close()">Close</button></div>' +
+                htmlBody +
+                '<script>setTimeout(function(){try{window.print();}catch(e){}},250);<\/script></body></html>'
+            );
+            w.document.close();
+        }
+
+        function printJobReceipt(id, sizeOverride) {
+            var j = findJobById(id);
+            if (!j) { showToast('Job not found', 'error'); return; }
+            var size = sizeOverride || (businessSettings && businessSettings.controls && businessSettings.controls.receipt_size) || '58mm';
+            var widthCss = size === '80mm' ? 'body{max-width:80mm;margin:0 auto}@page{size:80mm auto;margin:4mm}'
+                : (size === 'a4' ? 'body{max-width:190mm;margin:0 auto;font-family:system-ui,sans-serif}@page{size:A4;margin:12mm}'
+                : 'body{max-width:58mm;margin:0 auto}@page{size:58mm auto;margin:3mm}');
+
+            var biz = (typeof getBusinessNameForMsg === 'function' ? getBusinessNameForMsg() : '') || 'CleanCrew';
+            var ordNo = jobOrderNo(j) || String(j.id).slice(0, 8);
+            var items = typeof j.items === 'string' ? (function() { try { return JSON.parse(j.items); } catch (e) { return []; } })() : (j.items || []);
+            var p = (j.pricing && typeof j.pricing === 'object') ? j.pricing : null;
+            var paid = Number(j.amount_paid || 0);
+            var bal = Math.max(0, (Number(j.amount) || 0) - paid);
+
+            var itemsHtml = items.length
+                ? items.map(function(it) {
+                    var q = Number(it.qty) || 1, pr = Number(it.price) || 0;
+                    return '<div class="r-line"><span>' + q + 'x ' + opsEsc(it.name || 'Item') + '</span><span>' + formatMoneyExact(q * pr) + '</span></div>';
+                }).join('')
+                : '<div class="r-line"><span>' + opsEsc(j.service || 'Service') + '</span><span>' + formatMoneyExact(j.amount) + '</span></div>';
+
+            var breakdownHtml = '';
+            if (p) {
+                breakdownHtml += '<div class="r-line"><span>Subtotal</span><span>' + formatMoneyExact(p.subtotal) + '</span></div>';
+                if (p.express_amount > 0) breakdownHtml += '<div class="r-line"><span>Express (+' + p.express_pct + '%)</span><span>' + formatMoneyExact(p.express_amount) + '</span></div>';
+                if (p.discount_amount > 0) breakdownHtml += '<div class="r-line"><span>Discount</span><span>-' + formatMoneyExact(p.discount_amount) + '</span></div>';
+                if (p.tax_amount > 0) breakdownHtml += '<div class="r-line"><span>' + opsEsc(p.tax_label || 'Tax') + '</span><span>' + formatMoneyExact(p.tax_amount) + '</span></div>';
+            }
+
+            var qrPayload = 'CLEANCREW|ORD:' + ordNo + '|ID:' + j.id + (j.pickup_code ? '|CODE:' + j.pickup_code : '');
+            var qrHtml = makeQrSvgHtml(qrPayload, 78);
+
+            var html =
+                '<div class="r-head"><h2>' + opsEsc(biz) + '</h2><div>ORDER RECEIPT</div></div>' +
+                '<div class="r-meta">' +
+                '<div class="r-line"><span>Order #</span><strong>' + opsEsc(ordNo) + '</strong></div>' +
+                '<div class="r-line"><span>Client</span><span>' + opsEsc(j.client || '') + '</span></div>' +
+                (j.phone ? '<div class="r-line"><span>Phone</span><span>' + opsEsc(j.phone) + '</span></div>' : '') +
+                (j.date ? '<div class="r-line"><span>Date</span><span>' + opsEsc(j.date) + '</span></div>' : '') +
+                (j.due_at ? '<div class="r-line"><span>Ready</span><span>' + opsEsc(dueLabel(j.due_at)) + '</span></div>' : '') +
+                '</div><div class="r-sep"></div>' +
+                '<div class="r-items">' + itemsHtml + '</div><div class="r-sep"></div>' +
+                '<div class="r-tot">' + breakdownHtml +
+                '<div class="r-line r-bold"><span>TOTAL</span><span>' + formatMoneyExact(j.amount) + '</span></div>' +
+                '<div class="r-line"><span>Paid</span><span>' + formatMoneyExact(paid) + '</span></div>' +
+                '<div class="r-line"><span>Balance</span><span>' + formatMoneyExact(bal) + '</span></div>' +
+                '</div>' +
+                (j.pickup_code ? '<div class="r-code"><div style="font-size:10px;">PICKUP CODE</div><div style="font-size:20px;font-weight:900;letter-spacing:4px;">' + opsEsc(j.pickup_code) + '</div></div>' : '') +
+                (qrHtml ? '<div class="r-qr">' + qrHtml + '</div>' : '') +
+                '<p style="text-align:center;font-size:11px;margin:10px 0 0;">Thank you for your business!</p>';
+
+            openPrintDocument(html, widthCss);
+        }
+
+        function printGarmentTags(id) {
+            var j = findJobById(id);
+            if (!j) { showToast('Job not found', 'error'); return; }
+            var ordNo = jobOrderNo(j) || String(j.id).slice(0, 8);
+            var items = typeof j.items === 'string' ? (function() { try { return JSON.parse(j.items); } catch (e) { return []; } })() : (j.items || []);
+            var expanded = [];
+            items.forEach(function(it) {
+                var q = Math.min(50, Math.max(1, parseInt(it.qty, 10) || 1));
+                for (var k = 0; k < q; k++) expanded.push(it.name || 'Garment');
+            });
+            if (!expanded.length) expanded.push(j.service || 'Order');
+
+            var totalPieces = expanded.length;
+            var qrPayload = 'CLEANCREW|ORD:' + ordNo + '|ID:' + j.id + (j.pickup_code ? '|CODE:' + j.pickup_code : '');
+            var qrHtml = makeQrSvgHtml(qrPayload, 64);
+
+            var tagsHtml = expanded.map(function(label, idx) {
+                return '<div class="tag-card">' +
+                    '<div>' +
+                    '<div style="font-size:11px;font-weight:800;">' + opsEsc(ordNo) + ' · PIECE ' + (idx + 1) + ' OF ' + totalPieces + '</div>' +
+                    '<div style="font-size:14px;font-weight:900;margin:2px 0;">' + opsEsc(j.client || 'Client') + '</div>' +
+                    '<div style="font-size:12px;">' + opsEsc(label) + '</div>' +
+                    (j.pickup_code ? '<div style="font-size:11px;margin-top:3px;">Code: <strong>' + opsEsc(j.pickup_code) + '</strong></div>' : '') +
+                    '</div>' +
+                    (qrHtml ? '<div>' + qrHtml + '</div>' : '') +
+                    '</div>';
+            }).join('');
+
+            openPrintDocument(tagsHtml, 'body{max-width:80mm;margin:0 auto}@page{size:80mm auto;margin:3mm}');
+        }
+
+        function refreshControlsDashboard() {
+            var exEl = document.getElementById('exTotalCount');
+            var exSub = document.getElementById('exSubLabel');
+            var ccEl = document.getElementById('ccExpectedCash');
+            var ccSub = document.getElementById('ccSubLabel');
+            var ownerOk = (typeof revenueUnlocked !== 'undefined' && revenueUnlocked) ||
+                (typeof hasOwnerPin !== 'undefined' && !hasOwnerPin);
+            if (!ownerOk) {
+                if (exEl) exEl.textContent = 'Locked';
+                if (ccEl) ccEl.textContent = '₦••••';
+                return;
+            }
+            apiFetch('/controls/exceptions?days=30')
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(d) {
+                    if (!d || !d.summary) return;
+                    if (exEl) exEl.textContent = String(d.summary.total || 0);
+                    if (exSub) {
+                        exSub.textContent = d.summary.total
+                            ? (d.summary.voids + ' void · ' + d.summary.unpaid_completed + ' unpaid · ' + d.summary.high_discounts + ' disc')
+                            : 'All clean in last 30 days';
+                    }
+                }).catch(function() {});
+
+            apiFetch('/cash-close/preview')
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(p) {
+                    if (!p) return;
+                    if (ccEl) ccEl.textContent = formatMoneyExact(p.expected_cash || 0);
+                    if (ccSub) {
+                        ccSub.textContent = p.last_close
+                            ? ('Last closed · diff ' + formatMoneyExact(p.last_close.difference || 0))
+                            : ('Transfer ' + formatMoneyExact(p.transfer_total || 0) + ' · POS ' + formatMoneyExact(p.pos_total || 0));
+                    }
+                }).catch(function() {});
+        }
+
+        function openExceptionsModal() {
+            var ownerOk = (typeof revenueUnlocked !== 'undefined' && revenueUnlocked) ||
+                (typeof hasOwnerPin !== 'undefined' && !hasOwnerPin);
+            if (!ownerOk) { promptUnlockRevenue(); return; }
+            var body = document.getElementById('jobDetailBody');
+            var title = document.getElementById('jobDetailTitle');
+            var actions = document.getElementById('jobDetailActions');
+            if (title) title.textContent = 'Owner exceptions (last 30 days)';
+            if (body) body.innerHTML = '<p style="color:var(--slate);font-size:13px;">Loading exceptions…</p>';
+            if (actions) actions.innerHTML = '<button type="button" class="btn btn-outline btn-sm" onclick="closeJobDetail()">Close</button>';
+            document.getElementById('jobDetailOverlay').classList.add('active');
+
+            apiFetch('/controls/exceptions?days=30')
+                .then(function(r) { return r.json(); })
+                .then(function(d) {
+                    var it = (d && d.items) || {};
+                    function section(label, rows, renderRow) {
+                        if (!rows || !rows.length) return '';
+                        return '<div class="ex-group"><h4>' + opsEsc(label) + ' (' + rows.length + ')</h4>' +
+                            rows.slice(0, 15).map(renderRow).join('') + '</div>';
+                    }
+                    var html =
+                        section('Voided orders & invoices', it.voids, function(r) {
+                            return '<div class="ex-row"><span>' + opsEsc((r.number || r.type) + ' · ' + (r.client || '') + ' — ' + (r.reason || '')) + '</span><strong>' + formatMoneyExact(r.amount) + '</strong></div>';
+                        }) +
+                        section('Completed / collected with no full payment', it.unpaid_completed, function(r) {
+                            return '<div class="ex-row"><span>' + opsEsc((r.number || '') + ' ' + (r.client || '') + ' (' + r.status + ')') + '</span><strong>' + formatMoneyExact(r.amount - (r.amount_paid || 0)) + ' due</strong></div>';
+                        }) +
+                        section('Discounts above ' + (d.max_discount_pct || 10) + '% limit', it.high_discounts, function(r) {
+                            return '<div class="ex-row"><span>' + opsEsc((r.number || '') + ' ' + (r.client || '')) + '</span><strong>' + r.discount_pct + '% (-' + formatMoneyExact(r.discount_amount) + ')</strong></div>';
+                        }) +
+                        section('Items priced below price list', it.below_list_prices, function(r) {
+                            return '<div class="ex-row"><span>' + opsEsc((r.number || '') + ' ' + (r.client || '')) + '</span><strong>' + r.items.length + ' item(s)</strong></div>';
+                        }) +
+                        section('Refunds & write-offs', it.refunds_and_writeoffs, function(r) {
+                            return '<div class="ex-row"><span>' + opsEsc(r.kind + (r.note ? ' · ' + r.note : '')) + '</span><strong>' + formatMoneyExact(r.amount) + '</strong></div>';
+                        }) +
+                        section('Collection PIN overrides (no pickup code)', it.collection_overrides, function(r) {
+                            return '<div class="ex-row"><span>Job ' + opsEsc(String(r.id).slice(0, 8)) + '</span><span>' + opsEsc(String(r.at || '').slice(0, 10)) + '</span></div>';
+                        }) +
+                        section('Gaps in order numbers', it.order_number_gaps, function(r) {
+                            return '<div class="ex-row"><span>Missing sequence</span><strong>' + opsEsc(r.missing_number) + '</strong></div>';
+                        });
+                    body.innerHTML = html || '<p style="color:var(--slate);font-size:13px;">No exceptions found in the last 30 days.</p>';
+                })
+                .catch(function() {
+                    body.innerHTML = '<p style="color:var(--red);font-size:13px;">Could not load exceptions.</p>';
+                });
+        }
+
+        function openCashCloseModal() {
+            var ownerOk = (typeof revenueUnlocked !== 'undefined' && revenueUnlocked) ||
+                (typeof hasOwnerPin !== 'undefined' && !hasOwnerPin);
+            if (!ownerOk) { promptUnlockRevenue(); return; }
+            apiFetch('/cash-close/preview')
+                .then(function(r) { return r.json(); })
+                .then(function(p) {
+                    modalType = 'cash-close';
+                    document.getElementById('modalTitle').innerHTML = 'End-of-day cash close';
+                    document.getElementById('modalForm').reset();
+                    var f = document.getElementById('modalFormFields');
+                    f.innerHTML =
+                        '<input type="hidden" id="ccDateInput" value="' + opsEsc(p.date || '') + '" />' +
+                        '<div class="form-group"><label>Date</label><input type="text" value="' + opsEsc(p.date || '') + '" disabled /></div>' +
+                        '<div class="form-group"><label>Expected cash in till</label><input type="text" value="' + formatMoneyExact(p.expected_cash || 0) + '" disabled /></div>' +
+                        '<div class="form-group"><label>Transfers today</label><input type="text" value="' + formatMoneyExact(p.transfer_total || 0) + '" disabled /></div>' +
+                        '<div class="form-group"><label>POS / card today</label><input type="text" value="' + formatMoneyExact(p.pos_total || 0) + '" disabled /></div>' +
+                        '<div class="form-group full-width"><label>Counted cash in drawer (' + moneySymbol() + ') *</label><input type="number" id="ccCountedInput" min="0" step="any" value="' + (p.expected_cash || 0) + '" required /></div>' +
+                        '<div class="form-group full-width"><label>Notes (explain any difference)</label><textarea id="ccNotesInput" rows="2" placeholder="Optional"></textarea></div>';
+                    document.getElementById('modalOverlay').classList.add('active');
+                })
+                .catch(function() { showToast('Could not load cash close preview', 'error'); });
+        }
+
+        function openAuditLogModal() {
+            var ownerOk = (typeof revenueUnlocked !== 'undefined' && revenueUnlocked) ||
+                (typeof hasOwnerPin !== 'undefined' && !hasOwnerPin);
+            if (!ownerOk) { promptUnlockRevenue(); return; }
+            var body = document.getElementById('jobDetailBody');
+            var title = document.getElementById('jobDetailTitle');
+            var actions = document.getElementById('jobDetailActions');
+            if (title) title.textContent = 'Audit log';
+            if (body) body.innerHTML = '<p style="color:var(--slate);font-size:13px;">Loading audit trail…</p>';
+            if (actions) actions.innerHTML = '<button type="button" class="btn btn-outline btn-sm" onclick="closeJobDetail()">Close</button>';
+            document.getElementById('jobDetailOverlay').classList.add('active');
+
+            apiFetch('/audit-logs?limit=60')
+                .then(function(r) { return r.ok ? r.json() : []; })
+                .then(function(rows) {
+                    if (!rows || !rows.length) {
+                        body.innerHTML = '<p style="color:var(--slate);font-size:13px;">No audit events logged yet.</p>';
+                        return;
+                    }
+                    body.innerHTML = rows.map(function(r) {
+                        var when = '';
+                        try { when = new Date(r.created_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); } catch (e) {}
+                        return '<div class="audit-row">' +
+                            '<div style="display:flex;justify-content:space-between;gap:8px;"><strong>' + opsEsc(r.entity_type + ' · ' + r.action) + (r.pin_approved ? ' 🔑' : '') + '</strong><span style="color:var(--slate);">' + opsEsc(when) + '</span></div>' +
+                            (r.reason ? '<div style="color:var(--slate);">' + opsEsc(r.reason) + '</div>' : '') +
+                            '</div>';
+                    }).join('');
+                })
+                .catch(function() {
+                    body.innerHTML = '<p style="color:var(--red);font-size:13px;">Could not load audit log.</p>';
+                });
+        }

@@ -11,7 +11,15 @@ const DEFAULT_BUSINESS_SETTINGS = {
     utc_offset_minutes: 60, // Lagos (UTC+1)
     tax: { enabled: false, rate: 7.5, label: 'VAT' },
     express: { next24_pct: 50, sameday_pct: 100 },
-    turnaround: { standard_days: 3, cutoff_time: '14:00', closed_weekdays: [0], holidays: [] }
+    turnaround: { standard_days: 3, cutoff_time: '14:00', closed_weekdays: [0], holidays: [] },
+    controls: {
+        max_discount_pct: 10,
+        require_pin_for_void: true,
+        require_pin_for_discount: true,
+        require_pin_for_refund: true,
+        require_pickup_code: true,
+        receipt_size: '58mm'
+    }
 };
 
 const LAUNDRY_SERVICES = [
@@ -39,6 +47,7 @@ function sanitizeBusinessSettings(input) {
     const tax = src.tax && typeof src.tax === 'object' ? src.tax : {};
     const ex = src.express && typeof src.express === 'object' ? src.express : {};
     const ta = src.turnaround && typeof src.turnaround === 'object' ? src.turnaround : {};
+    const ctrl = src.controls && typeof src.controls === 'object' ? src.controls : {};
 
     const prefix = String(src.order_prefix != null ? src.order_prefix : d.order_prefix)
         .toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || d.order_prefix;
@@ -69,6 +78,16 @@ function sanitizeBusinessSettings(input) {
             cutoff_time: cutoff,
             closed_weekdays: closed,
             holidays: holidays
+        },
+        controls: {
+            max_discount_pct: round2(clampNumber(ctrl.max_discount_pct, 0, 100, d.controls.max_discount_pct)),
+            require_pin_for_void: ctrl.require_pin_for_void !== false,
+            require_pin_for_discount: ctrl.require_pin_for_discount !== false,
+            require_pin_for_refund: ctrl.require_pin_for_refund !== false,
+            require_pickup_code: ctrl.require_pickup_code !== false,
+            receipt_size: ['58mm', '80mm', 'a4'].indexOf(String(ctrl.receipt_size || '').toLowerCase()) !== -1
+                ? String(ctrl.receipt_size).toLowerCase()
+                : d.controls.receipt_size
         }
     };
 }

@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const express = require('express');
 const { supabase } = require('../config/supabase');
 const { authenticate } = require('../middleware/authenticate');
@@ -24,6 +25,23 @@ const {
     canCreateJob
 } = require('../services/credits');
 const { ensureClientFromJob } = require('../services/clients');
+const {
+    requireOwnerPinForAction,
+    recordAuditLog
+} = require('../services/audit');
+
+function effectiveDiscountPct(pricing) {
+    if (!pricing || !pricing.discount_amount) return 0;
+    const base = Number(pricing.subtotal || 0) + Number(pricing.express_amount || 0);
+    if (base <= 0) return 0;
+    return (Number(pricing.discount_amount) / base) * 100;
+}
+
+function findBelowListItems(items) {
+    return (Array.isArray(items) ? items : []).filter((it) =>
+        it && it.list_price != null && Number(it.list_price) > 0 && Number(it.price) < Number(it.list_price)
+    );
+}
 
 function createJobsRouter(deps = {}) {
     const router = express.Router();
@@ -90,6 +108,84 @@ function createJobsRouter(deps = {}) {
         return data || [];
     }
 
+    async function voidJobHandler(req, res) {
+        try {
+            const userId = req.user.id;
+            const jobId = req.params.id;
+            const input = Object.assign({}, req.query || {}, req.body || {});
+            const reason = String(input.reason || '').trim();
+            if (!reason) {
+                return res.status(400).json({
+                    error: 'A reason is required to void an order.',
+                    code: 'VOID_REASON_REQUIRED'
+                });
+            }
+
+            const { data: prev, error: prevErr } = await db
+                .from('jobs')
+                .select('*')
+                .eq('id', jobId)
+                .eq('user_id', userId)
+                .maybeSingle();
+            if (prevErr) throw prevErr;
+            if (!prev) return res.status(404).json({ error: 'Job not found' });
+            if (String(prev.status || '').toLowerCase() === 'void') {
+                return res.json({ success: true, already_voided: true, job: prev });
+            }
+
+            const biz = await getBusinessSettings(userId, db);
+            let pinApproved = false;
+            if (biz.controls.require_pin_for_void) {
+                const pinCheck = await requireOwnerPinForAction(userId, input, db);
+                if (!pinCheck.ok) {
+                    return res.status(pinCheck.status).json({
+                        error: pinCheck.error,
+                        code: pinCheck.code
+                    });
+                }
+                pinApproved = !!pinCheck.pinApproved;
+            }
+
+            const nowIso = new Date().toISOString();
+            const updates = {
+                status: 'void',
+                voided_at: nowIso,
+                void_reason: reason
+            };
+            const { data, error } = await updateWithSchemaFallback(
+                'jobs',
+                jobId,
+                userId,
+                updates,
+                ['voided_at', 'void_reason'],
+                db
+            );
+            if (error) throw error;
+
+            await recordAuditLog({
+                userId,
+                entityType: 'job',
+                entityId: jobId,
+                action: 'void',
+                reason,
+                beforeData: {
+                    order_number: prev.order_number || prev.number || null,
+                    client: prev.client,
+                    amount: prev.amount,
+                    status: prev.status
+                },
+                afterData: { status: 'void', voided_at: nowIso, void_reason: reason },
+                pinApproved,
+                actorLabel: req.user.email || userId
+            }, db);
+
+            res.json({ success: true, voided: true, job: data });
+        } catch (error) {
+            console.error('Error voiding job:', error);
+            res.status(500).json({ error: error.message });
+        }
+    }
+
     router.get('/api/jobs', authMiddleware, async (req, res) => {
         try {
             const { data, error } = await db
@@ -108,8 +204,42 @@ function createJobsRouter(deps = {}) {
     router.post('/api/jobs', authMiddleware, async (req, res) => {
         try {
             const userId = req.user.id;
-            const canCreate = await canCreateJob(userId, db);
+            const bizSettings = await getBusinessSettings(userId, db);
+            const mode = req.body.mode || req.body.service_type || 'cleaning';
+            const cleanItems = sanitizeOrderItems(req.body.items || req.body.laundry_items);
 
+            let precomputedPricing = null;
+            let discountPinApproved = false;
+            if (mode === 'laundry') {
+                const itemsTotal = cleanItems.reduce(
+                    (sum, it) => sum + (Number(it && it.qty) || 0) * (Number(it && it.price) || 0),
+                    0
+                );
+                const subtotal = Number(req.body.subtotal) > 0
+                    ? Number(req.body.subtotal)
+                    : (itemsTotal > 0 ? itemsTotal : (Number(req.body.amount) || 0));
+                const turnaround = TURNAROUNDS.indexOf(req.body.turnaround) !== -1 ? req.body.turnaround : 'standard';
+                precomputedPricing = computePricing({
+                    subtotal,
+                    turnaround,
+                    discount_type: req.body.discount_type,
+                    discount_value: req.body.discount_value
+                }, bizSettings);
+
+                const discPct = effectiveDiscountPct(precomputedPricing);
+                if (bizSettings.controls.require_pin_for_discount && discPct > bizSettings.controls.max_discount_pct) {
+                    const pinCheck = await requireOwnerPinForAction(userId, req.body, db);
+                    if (!pinCheck.ok) {
+                        return res.status(pinCheck.status).json({
+                            error: `Discount (${discPct.toFixed(1)}%) exceeds your ${bizSettings.controls.max_discount_pct}% limit. ${pinCheck.error}`,
+                            code: pinCheck.code
+                        });
+                    }
+                    discountPinApproved = !!pinCheck.pinApproved;
+                }
+            }
+
+            const canCreate = await canCreateJob(userId, db);
             if (!canCreate.allowed) {
                 return res.status(403).json({
                     error: canCreate.message || "You've used all 25 free jobs. Top up credits or upgrade to continue.",
@@ -136,7 +266,6 @@ function createJobsRouter(deps = {}) {
                 creditConsumed = true;
             }
 
-            const mode = req.body.mode || req.body.service_type || 'cleaning';
             let notes = req.body.notes || null;
             if (mode === 'auto') {
                 const bits = [];
@@ -154,6 +283,7 @@ function createJobsRouter(deps = {}) {
                 }
             }
 
+            const pickupCode = String(crypto.randomInt(1000, 10000));
             const job = {
                 user_id: userId,
                 client: req.body.client || '',
@@ -165,7 +295,7 @@ function createJobsRouter(deps = {}) {
                 notes,
                 mode,
                 service_type: mode,
-                items: sanitizeOrderItems(req.body.items || req.body.laundry_items),
+                items: cleanItems,
                 rooms: req.body.rooms != null && req.body.rooms !== '' ? Number(req.body.rooms) : null,
                 property_size: req.body.property_size || null,
                 number: req.body.number || null,
@@ -173,32 +303,17 @@ function createJobsRouter(deps = {}) {
                 materials_cost: req.body.materials_cost != null ? Number(req.body.materials_cost) : undefined,
                 other_cost: req.body.other_cost != null ? Number(req.body.other_cost) : undefined,
                 location_id: req.body.location_id || null,
-                location: (req.body.location || '').toString().trim() || null
+                location: (req.body.location || '').toString().trim() || null,
+                pickup_code: pickupCode
             };
 
-            const bizSettings = await getBusinessSettings(userId, db);
-            if (mode === 'laundry') {
-                const lines = Array.isArray(job.items) ? job.items : [];
-                const itemsTotal = lines.reduce(
-                    (sum, it) => sum + (Number(it && it.qty) || 0) * (Number(it && it.price) || 0),
-                    0
-                );
-                const subtotal = Number(req.body.subtotal) > 0
-                    ? Number(req.body.subtotal)
-                    : (itemsTotal > 0 ? itemsTotal : (Number(req.body.amount) || 0));
-                const turnaround = TURNAROUNDS.indexOf(req.body.turnaround) !== -1 ? req.body.turnaround : 'standard';
-                const pricing = computePricing({
-                    subtotal,
-                    turnaround,
-                    discount_type: req.body.discount_type,
-                    discount_value: req.body.discount_value
-                }, bizSettings);
+            if (mode === 'laundry' && precomputedPricing) {
                 const receivedAt = new Date();
-                job.amount = pricing.total;
-                job.pricing = pricing;
-                job.turnaround = turnaround;
+                job.amount = precomputedPricing.total;
+                job.pricing = precomputedPricing;
+                job.turnaround = precomputedPricing.turnaround;
                 job.received_at = receivedAt.toISOString();
-                job.due_at = computeDueAt(receivedAt, turnaround, bizSettings).due_at;
+                job.due_at = computeDueAt(receivedAt, precomputedPricing.turnaround, bizSettings).due_at;
             }
 
             Object.keys(job).forEach((k) => {
@@ -210,7 +325,6 @@ function createJobsRouter(deps = {}) {
             let data = attempt.data;
             let error = attempt.error;
 
-            // Only fall back to minimal columns on schema-cache / missing-column errors
             if (error && /column|schema cache|Could not find/i.test(error.message || '')) {
                 console.warn('Job insert schema fallback to minimal:', error.message || error);
                 const minimalJob = {
@@ -250,6 +364,36 @@ function createJobsRouter(deps = {}) {
                     });
                 }
                 throw error;
+            }
+
+            // Audit high discount or below-list pricing on creation
+            if (data && data.id) {
+                const discPct = effectiveDiscountPct(precomputedPricing);
+                if (discPct > bizSettings.controls.max_discount_pct) {
+                    await recordAuditLog({
+                        userId,
+                        entityType: 'job',
+                        entityId: data.id,
+                        action: 'discount_override',
+                        reason: `Discount ${discPct.toFixed(1)}% above ${bizSettings.controls.max_discount_pct}% limit`,
+                        afterData: { pricing: precomputedPricing, order_number: data.order_number || null },
+                        pinApproved: discountPinApproved,
+                        actorLabel: req.user.email || userId
+                    }, db);
+                }
+                const belowList = findBelowListItems(cleanItems);
+                if (belowList.length) {
+                    await recordAuditLog({
+                        userId,
+                        entityType: 'job',
+                        entityId: data.id,
+                        action: 'below_list_price',
+                        reason: `${belowList.length} item(s) priced below price list`,
+                        afterData: { items: belowList, order_number: data.order_number || null },
+                        pinApproved: false,
+                        actorLabel: req.user.email || userId
+                    }, db);
+                }
             }
 
             try {
@@ -313,6 +457,53 @@ function createJobsRouter(deps = {}) {
             if (req.body.location_id === '' || req.body.location_id === null) patch.location_id = null;
             if (typeof patch.location === 'string') patch.location = patch.location.trim() || null;
 
+            const { data: prev, error: prevErr } = await db
+                .from('jobs')
+                .select('*')
+                .eq('id', jobId)
+                .eq('user_id', userId)
+                .maybeSingle();
+            if (prevErr) throw prevErr;
+            if (!prev) return res.status(404).json({ error: 'Job not found' });
+
+            if (String(prev.status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Voided orders cannot be edited.' });
+            }
+            if (String(patch.status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Use the Void action (with a reason) to void an order.' });
+            }
+
+            const biz = await getBusinessSettings(userId, db);
+            let discountPinApproved = false;
+            let collectionOverride = false;
+
+            // Pickup code check when marking collected
+            if (String(patch.status || '').toLowerCase() === 'collected' && String(prev.status || '').toLowerCase() !== 'collected') {
+                if (biz.controls.require_pickup_code && prev.pickup_code) {
+                    const suppliedCode = String(req.body.pickup_code || '').trim();
+                    if (suppliedCode && suppliedCode === String(prev.pickup_code).trim()) {
+                        patch.collected_at = new Date().toISOString();
+                    } else {
+                        const pinCheck = await requireOwnerPinForAction(userId, req.body, db);
+                        if (!pinCheck.ok) {
+                            return res.status(403).json({
+                                error: suppliedCode
+                                    ? 'Pickup code does not match. Ask customer for their 4-digit pickup code or use Owner PIN override.'
+                                    : 'Enter the customer\'s 4-digit pickup code (or Owner PIN to override).',
+                                code: suppliedCode ? 'INVALID_PICKUP_CODE' : 'PICKUP_CODE_REQUIRED'
+                            });
+                        }
+                        if (pinCheck.hasPin || !suppliedCode) {
+                            collectionOverride = true;
+                            patch.collection_override = true;
+                            patch.collected_at = new Date().toISOString();
+                        }
+                    }
+                } else {
+                    patch.collected_at = new Date().toISOString();
+                }
+            }
+
             const mode = patch.mode || req.body.mode || req.body.service_type;
             if (mode === 'auto' || req.body.vehicle_plate || req.body.vehicle_type || req.body.vehicle_make) {
                 const bits = [];
@@ -335,32 +526,41 @@ function createJobsRouter(deps = {}) {
 
             const touchesPricing = ['subtotal', 'turnaround', 'discount_type', 'discount_value']
                 .some((k) => req.body[k] !== undefined);
-            if (touchesPricing) {
-                const found = await db.from('jobs').select('*').eq('id', jobId).eq('user_id', userId).maybeSingle();
-                const prev = found && found.data;
-                if (prev && (patch.mode || prev.mode || prev.service_type) === 'laundry') {
-                    const biz = await getBusinessSettings(userId, db);
-                    const before = prev.pricing && typeof prev.pricing === 'object' ? prev.pricing : {};
-                    const subtotal = Number(req.body.subtotal) > 0
-                        ? Number(req.body.subtotal)
-                        : (before.subtotal != null ? Number(before.subtotal) : (Number(patch.amount) || Number(prev.amount) || 0));
-                    const turnaround = TURNAROUNDS.indexOf(req.body.turnaround) !== -1
-                        ? req.body.turnaround
-                        : (prev.turnaround || 'standard');
-                    const pricing = computePricing({
-                        subtotal,
-                        turnaround,
-                        discount_type: req.body.discount_type !== undefined ? req.body.discount_type : before.discount_type,
-                        discount_value: req.body.discount_value !== undefined ? req.body.discount_value : before.discount_value
-                    }, biz);
-                    patch.pricing = pricing;
-                    patch.amount = pricing.total;
-                    patch.turnaround = turnaround;
-                    if (turnaround !== (prev.turnaround || 'standard') || !prev.due_at) {
-                        const base = prev.received_at || prev.created_at || new Date().toISOString();
-                        patch.due_at = computeDueAt(base, turnaround, biz).due_at;
-                        if (prev.due_at && !prev.original_due_at) patch.original_due_at = prev.due_at;
+            if (touchesPricing && (patch.mode || prev.mode || prev.service_type) === 'laundry') {
+                const before = prev.pricing && typeof prev.pricing === 'object' ? prev.pricing : {};
+                const subtotal = Number(req.body.subtotal) > 0
+                    ? Number(req.body.subtotal)
+                    : (before.subtotal != null ? Number(before.subtotal) : (Number(patch.amount) || Number(prev.amount) || 0));
+                const turnaround = TURNAROUNDS.indexOf(req.body.turnaround) !== -1
+                    ? req.body.turnaround
+                    : (prev.turnaround || 'standard');
+                const pricing = computePricing({
+                    subtotal,
+                    turnaround,
+                    discount_type: req.body.discount_type !== undefined ? req.body.discount_type : before.discount_type,
+                    discount_value: req.body.discount_value !== undefined ? req.body.discount_value : before.discount_value
+                }, biz);
+
+                const discPct = effectiveDiscountPct(pricing);
+                const prevDiscPct = effectiveDiscountPct(before);
+                if (biz.controls.require_pin_for_discount && discPct > biz.controls.max_discount_pct && discPct > prevDiscPct) {
+                    const pinCheck = await requireOwnerPinForAction(userId, req.body, db);
+                    if (!pinCheck.ok) {
+                        return res.status(pinCheck.status).json({
+                            error: `Discount (${discPct.toFixed(1)}%) exceeds your ${biz.controls.max_discount_pct}% limit. ${pinCheck.error}`,
+                            code: pinCheck.code
+                        });
                     }
+                    discountPinApproved = !!pinCheck.pinApproved;
+                }
+
+                patch.pricing = pricing;
+                patch.amount = pricing.total;
+                patch.turnaround = turnaround;
+                if (turnaround !== (prev.turnaround || 'standard') || !prev.due_at) {
+                    const base = prev.received_at || prev.created_at || new Date().toISOString();
+                    patch.due_at = computeDueAt(base, turnaround, biz).due_at;
+                    if (prev.due_at && !prev.original_due_at) patch.original_due_at = prev.due_at;
                 }
             }
 
@@ -368,7 +568,14 @@ function createJobsRouter(deps = {}) {
                 return res.status(400).json({ error: 'No valid fields to update' });
             }
 
-            const { data, error } = await updateWithSchemaFallback('jobs', jobId, userId, patch, [], db);
+            const { data, error } = await updateWithSchemaFallback(
+                'jobs',
+                jobId,
+                userId,
+                patch,
+                ['collected_at', 'collection_override'],
+                db
+            );
             if (error) throw error;
             if (!data) return res.status(404).json({ error: 'Job not found' });
 
@@ -380,6 +587,60 @@ function createJobsRouter(deps = {}) {
                 }
             }
 
+            // Audit changes
+            if (patch.amount !== undefined && Number(patch.amount) !== Number(prev.amount)) {
+                await recordAuditLog({
+                    userId,
+                    entityType: 'job',
+                    entityId: jobId,
+                    action: 'price_change',
+                    beforeData: { amount: prev.amount, pricing: prev.pricing || null },
+                    afterData: { amount: data.amount, pricing: data.pricing || null },
+                    pinApproved: discountPinApproved,
+                    actorLabel: req.user.email || userId
+                }, db);
+            }
+            if (patch.pricing && effectiveDiscountPct(patch.pricing) > biz.controls.max_discount_pct) {
+                await recordAuditLog({
+                    userId,
+                    entityType: 'job',
+                    entityId: jobId,
+                    action: 'discount_override',
+                    reason: `Discount ${effectiveDiscountPct(patch.pricing).toFixed(1)}% above ${biz.controls.max_discount_pct}% limit`,
+                    beforeData: { pricing: prev.pricing || null },
+                    afterData: { pricing: patch.pricing },
+                    pinApproved: discountPinApproved,
+                    actorLabel: req.user.email || userId
+                }, db);
+            }
+            if (patch.items) {
+                const belowList = findBelowListItems(patch.items);
+                if (belowList.length) {
+                    await recordAuditLog({
+                        userId,
+                        entityType: 'job',
+                        entityId: jobId,
+                        action: 'below_list_price',
+                        reason: `${belowList.length} item(s) priced below price list`,
+                        afterData: { items: belowList },
+                        actorLabel: req.user.email || userId
+                    }, db);
+                }
+            }
+            if (patch.status && patch.status !== prev.status) {
+                await recordAuditLog({
+                    userId,
+                    entityType: 'job',
+                    entityId: jobId,
+                    action: collectionOverride ? 'collection_override' : 'status_change',
+                    reason: collectionOverride ? 'Collected without customer pickup code (Owner PIN override)' : null,
+                    beforeData: { status: prev.status },
+                    afterData: { status: patch.status },
+                    pinApproved: collectionOverride,
+                    actorLabel: req.user.email || userId
+                }, db);
+            }
+
             res.json(data);
         } catch (error) {
             console.error('Error updating job:', error);
@@ -387,20 +648,77 @@ function createJobsRouter(deps = {}) {
         }
     });
 
-    router.delete('/api/jobs/:id', authMiddleware, async (req, res) => {
+    router.post('/api/jobs/:id/collect', authMiddleware, async (req, res) => {
         try {
-            const { error } = await db
+            const userId = req.user.id;
+            const jobId = req.params.id;
+            const { data: prev, error: prevErr } = await db
                 .from('jobs')
-                .delete()
-                .eq('id', req.params.id)
-                .eq('user_id', req.user.id);
+                .select('*')
+                .eq('id', jobId)
+                .eq('user_id', userId)
+                .maybeSingle();
+            if (prevErr) throw prevErr;
+            if (!prev) return res.status(404).json({ error: 'Job not found' });
+            if (String(prev.status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Voided orders cannot be collected.' });
+            }
+
+            const biz = await getBusinessSettings(userId, db);
+            const suppliedCode = String((req.body && req.body.pickup_code) || '').trim();
+            let usedOverride = false;
+
+            if (biz.controls.require_pickup_code && prev.pickup_code) {
+                if (suppliedCode !== String(prev.pickup_code).trim()) {
+                    const pinCheck = await requireOwnerPinForAction(userId, req.body || {}, db);
+                    if (!pinCheck.ok) {
+                        return res.status(403).json({
+                            error: suppliedCode
+                                ? 'Incorrect pickup code. Check the receipt or enter Owner PIN to override.'
+                                : 'Enter the 4-digit pickup code from the customer\'s receipt (or Owner PIN to override).',
+                            code: suppliedCode ? 'INVALID_PICKUP_CODE' : 'PICKUP_CODE_REQUIRED'
+                        });
+                    }
+                    usedOverride = true;
+                }
+            }
+
+            const nowIso = new Date().toISOString();
+            const { data, error } = await updateWithSchemaFallback(
+                'jobs',
+                jobId,
+                userId,
+                {
+                    status: 'collected',
+                    collected_at: nowIso,
+                    collection_override: usedOverride
+                },
+                ['collected_at', 'collection_override'],
+                db
+            );
             if (error) throw error;
-            res.json({ success: true });
+
+            await recordAuditLog({
+                userId,
+                entityType: 'job',
+                entityId: jobId,
+                action: usedOverride ? 'collection_override' : 'status_change',
+                reason: usedOverride ? 'Collected via Owner PIN override (no pickup code)' : 'Collected with pickup code',
+                beforeData: { status: prev.status },
+                afterData: { status: 'collected', collected_at: nowIso },
+                pinApproved: usedOverride,
+                actorLabel: req.user.email || userId
+            }, db);
+
+            res.json(data);
         } catch (error) {
-            console.error('Error deleting job:', error);
+            console.error('Collect job error:', error);
             res.status(500).json({ error: error.message });
         }
     });
+
+    router.post('/api/jobs/:id/void', authMiddleware, voidJobHandler);
+    router.delete('/api/jobs/:id', authMiddleware, voidJobHandler);
 
     router.get('/api/jobs/:id/staff', authMiddleware, async (req, res) => {
         try {
@@ -529,4 +847,8 @@ function createJobsRouter(deps = {}) {
     return router;
 }
 
-module.exports = { createJobsRouter };
+module.exports = {
+    createJobsRouter,
+    effectiveDiscountPct,
+    findBelowListItems
+};

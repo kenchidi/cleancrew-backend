@@ -3,7 +3,7 @@
 const express = require('express');
 const { supabase } = require('../config/supabase');
 const { authenticate } = require('../middleware/authenticate');
-const { cleanPhoneValue } = require('../services/dbHelpers');
+const { cleanPhoneValue, updateWithSchemaFallback } = require('../services/dbHelpers');
 const { checkPlanLimit } = require('../services/credits');
 const {
     round2,
@@ -12,6 +12,7 @@ const {
     nextSequentialNumber
 } = require('../services/pricing');
 const { generateInvoicePdfBuffer } = require('../services/pdf');
+const { requireOwnerPinForAction, recordAuditLog } = require('../services/audit');
 
 function createInvoicesRouter(deps = {}) {
     const router = express.Router();
@@ -196,6 +197,13 @@ function createInvoicesRouter(deps = {}) {
             }
 
             const inv = existing.data;
+            if (String(inv.status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Voided invoices cannot be edited.' });
+            }
+            if (String((req.body || {}).status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Use the Void action (with a reason) to void an invoice.' });
+            }
+
             const statusNow = String(inv.status || '').toLowerCase();
             const amountDueNow = Number(inv.amount_due != null ? inv.amount_due : inv.amount) || 0;
             const amountPaidNow = Number(inv.amount_paid) || 0;
@@ -344,6 +352,27 @@ function createInvoicesRouter(deps = {}) {
 
             if (error) throw error;
 
+            await recordAuditLog({
+                userId,
+                entityType: 'invoice',
+                entityId: invoiceIdClean,
+                action: isPaid || amountPaidNow > 0 ? 'post_payment_edit' : 'invoice_edit',
+                reason: changes.join('; '),
+                beforeData: {
+                    amount: inv.amount,
+                    amount_due: inv.amount_due,
+                    amount_paid: inv.amount_paid,
+                    status: inv.status
+                },
+                afterData: {
+                    amount: data.amount,
+                    amount_due: data.amount_due,
+                    amount_paid: data.amount_paid,
+                    status: data.status
+                },
+                actorLabel: req.user.email || userId
+            }, db);
+
             try {
                 const paidNow = data && (
                     String(data.status || '').toLowerCase() === 'paid' ||
@@ -372,20 +401,76 @@ function createInvoicesRouter(deps = {}) {
         }
     });
 
-    router.delete('/api/invoices/:id', authMiddleware, async (req, res) => {
+    async function voidInvoiceHandler(req, res) {
         try {
-            const { error } = await db
-                .from('invoices')
-                .delete()
-                .eq('id', req.params.id)
-                .eq('user_id', req.user.id);
+            const userId = req.user.id;
+            const invoiceId = req.params.id;
+            const input = Object.assign({}, req.query || {}, req.body || {});
+            const reason = String(input.reason || '').trim();
+            if (!reason) {
+                return res.status(400).json({
+                    error: 'A reason is required to void an invoice.',
+                    code: 'VOID_REASON_REQUIRED'
+                });
+            }
+
+            const prev = await loadOwnInvoice(userId, invoiceId);
+            if (!prev) return res.status(404).json({ error: 'Invoice not found' });
+            if (String(prev.status || '').toLowerCase() === 'void') {
+                return res.json({ success: true, already_voided: true, invoice: prev });
+            }
+
+            const biz = await getBusinessSettings(userId, db);
+            let pinApproved = false;
+            if (biz.controls.require_pin_for_void) {
+                const pinCheck = await requireOwnerPinForAction(userId, input, db);
+                if (!pinCheck.ok) {
+                    return res.status(pinCheck.status).json({
+                        error: pinCheck.error,
+                        code: pinCheck.code
+                    });
+                }
+                pinApproved = !!pinCheck.pinApproved;
+            }
+
+            const nowIso = new Date().toISOString();
+            const { data, error } = await updateWithSchemaFallback(
+                'invoices',
+                invoiceId,
+                userId,
+                { status: 'void', voided_at: nowIso, void_reason: reason },
+                ['voided_at', 'void_reason'],
+                db
+            );
             if (error) throw error;
-            res.json({ success: true });
+
+            await recordAuditLog({
+                userId,
+                entityType: 'invoice',
+                entityId: invoiceId,
+                action: 'void',
+                reason,
+                beforeData: {
+                    number: prev.number || prev.invoice_numb || null,
+                    client: prev.client,
+                    amount: prev.amount,
+                    amount_paid: prev.amount_paid,
+                    status: prev.status
+                },
+                afterData: { status: 'void', voided_at: nowIso, void_reason: reason },
+                pinApproved,
+                actorLabel: req.user.email || userId
+            }, db);
+
+            res.json({ success: true, voided: true, invoice: data });
         } catch (error) {
-            console.error('Error deleting invoice:', error);
+            console.error('Error voiding invoice:', error);
             res.status(500).json({ error: error.message });
         }
-    });
+    }
+
+    router.post('/api/invoices/:id/void', authMiddleware, voidInvoiceHandler);
+    router.delete('/api/invoices/:id', authMiddleware, voidInvoiceHandler);
 
     router.post('/api/invoices/:id/convert-to-invoice', authMiddleware, async (req, res) => {
         try {
@@ -655,8 +740,25 @@ function createInvoicesRouter(deps = {}) {
             if (invoice.doc_type === 'quotation') {
                 return res.status(400).json({ error: 'A quotation cannot take payments. Convert it to an invoice first.' });
             }
+            if (String(invoice.status || '').toLowerCase() === 'void') {
+                return res.status(400).json({ error: 'Cannot record payment on a voided invoice.' });
+            }
 
             const kind = ['payment', 'refund', 'writeoff'].indexOf(req.body.kind) !== -1 ? req.body.kind : 'payment';
+            let pinApproved = false;
+            if (kind === 'refund' || kind === 'writeoff') {
+                const biz = await getBusinessSettings(userId, db);
+                if (biz.controls.require_pin_for_refund) {
+                    const pinCheck = await requireOwnerPinForAction(userId, req.body || {}, db);
+                    if (!pinCheck.ok) {
+                        return res.status(pinCheck.status).json({
+                            error: pinCheck.error,
+                            code: pinCheck.code
+                        });
+                    }
+                    pinApproved = !!pinCheck.pinApproved;
+                }
+            }
             const amount = round2(Number(req.body.amount));
             if (!(amount > 0)) return res.status(400).json({ error: 'Enter an amount greater than zero' });
             const method = kind === 'writeoff'
@@ -740,6 +842,18 @@ function createInvoicesRouter(deps = {}) {
             } catch (e) {
                 console.warn('Paid-invoice follow-up failed:', e.message || e);
             }
+
+            await recordAuditLog({
+                userId,
+                entityType: 'invoice',
+                entityId: invoice.id,
+                action: kind,
+                reason: note || `${kind} (${method || 'none'}) of ${amount}`,
+                beforeData: { amount_paid: invoice.amount_paid, amount_due: invoice.amount_due, status: invoice.status },
+                afterData: { amount_paid: updated.amount_paid, amount_due: updated.amount_due, status: updated.status, method },
+                pinApproved,
+                actorLabel: req.user.email || userId
+            }, db);
 
             res.status(201).json({
                 invoice: updated,

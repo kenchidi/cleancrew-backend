@@ -1,11 +1,15 @@
 'use strict';
 
-const crypto = require('crypto');
 const express = require('express');
-const { PIN_PEPPER } = require('../config/env');
 const { supabase } = require('../config/supabase');
 const { authenticate } = require('../middleware/authenticate');
 const { createRateLimiter } = require('../middleware/rateLimit');
+const {
+    hashPinLegacy,
+    hashPinScrypt,
+    verifyPinHash,
+    signPinApprovalToken
+} = require('../services/audit');
 const {
     LAUNDRY_SERVICES,
     PRICE_CATEGORIES,
@@ -14,36 +18,6 @@ const {
     sanitizePriceList,
     getPriceList
 } = require('../services/pricing');
-
-function hashPinLegacy(pin) {
-    return crypto
-        .createHash('sha256')
-        .update(String(pin) + PIN_PEPPER)
-        .digest('hex');
-}
-
-function hashPinScrypt(pin) {
-    const salt = crypto.randomBytes(16).toString('hex');
-    const derived = crypto.scryptSync(String(pin) + PIN_PEPPER, salt, 32).toString('hex');
-    return `scrypt$${salt}$${derived}`;
-}
-
-function verifyPinHash(pin, storedHash) {
-    const hashStr = String(storedHash || '');
-    if (hashStr.startsWith('scrypt$')) {
-        const parts = hashStr.split('$');
-        if (parts.length !== 3) return { valid: false, needsUpgrade: false };
-        const [, salt, expectedHex] = parts;
-        const derived = crypto.scryptSync(String(pin) + PIN_PEPPER, salt, 32);
-        const expected = Buffer.from(expectedHex, 'hex');
-        if (derived.length !== expected.length) return { valid: false, needsUpgrade: false };
-        return { valid: crypto.timingSafeEqual(derived, expected), needsUpgrade: false };
-    }
-    const legacy = Buffer.from(hashPinLegacy(pin));
-    const stored = Buffer.from(hashStr);
-    const valid = legacy.length === stored.length && crypto.timingSafeEqual(legacy, stored);
-    return { valid, needsUpgrade: valid };
-}
 
 function createSettingsRouter(deps = {}) {
     const router = express.Router();
@@ -208,6 +182,53 @@ function createSettingsRouter(deps = {}) {
             return res.status(403).json({ ok: false, error: 'Incorrect PIN' });
         } catch (error) {
             console.error('owner-pin verify:', error);
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    // Per-action PIN authorization (returns short-lived pin_token without unlocking revenue)
+    router.post('/api/owner-pin/authorize', authMiddleware, pinVerifyLimiter, async (req, res) => {
+        try {
+            const pin = String(req.body.pin || req.body.owner_pin || '').trim();
+            const action = String(req.body.action || 'risky_action').replace(/[^a-z0-9_:-]/gi, '').slice(0, 40) || 'risky_action';
+            const { data, error } = await db
+                .from('subscriptions')
+                .select('owner_pin_hash')
+                .eq('user_id', req.user.id)
+                .maybeSingle();
+            if (error) throw error;
+
+            if (!data || !data.owner_pin_hash) {
+                return res.json({
+                    ok: true,
+                    has_pin: false,
+                    pin_token: signPinApprovalToken(req.user.id, action)
+                });
+            }
+
+            if (!pin) {
+                return res.status(403).json({ ok: false, code: 'PIN_REQUIRED', error: 'Enter your Owner PIN' });
+            }
+
+            const verified = verifyPinHash(pin, data.owner_pin_hash);
+            if (!verified.valid) {
+                return res.status(403).json({ ok: false, code: 'INVALID_PIN', error: 'Incorrect PIN' });
+            }
+
+            if (verified.needsUpgrade) {
+                await db
+                    .from('subscriptions')
+                    .update({ owner_pin_hash: hashPinScrypt(pin) })
+                    .eq('user_id', req.user.id);
+            }
+
+            return res.json({
+                ok: true,
+                has_pin: true,
+                pin_token: signPinApprovalToken(req.user.id, action)
+            });
+        } catch (error) {
+            console.error('owner-pin authorize:', error);
             res.status(500).json({ error: error.message });
         }
     });

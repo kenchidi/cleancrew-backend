@@ -5278,3 +5278,21 @@ html[data-theme="dark"] #websiteBookingsBox p {
 .flex-preset-btn{padding:6px 12px;border-radius:999px;border:1.5px solid var(--border);background:var(--white);color:var(--ink);font-size:12px;font-weight:700;cursor:pointer;font-family:inherit}
 .flex-preset-btn.active,.flex-preset-btn:hover{border-color:var(--blue);color:var(--blue);background:rgba(26,109,219,.08)}
 .unlimited-plan-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+/* Anti-theft controls, exceptions, cash close & audit */
+.controls-summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:560px){.controls-summary-grid{grid-template-columns:1fr}}
+.controls-stat{border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--surface);cursor:pointer;display:flex;flex-direction:column;gap:3px;transition:border-color .15s}
+.controls-stat:hover{border-color:var(--blue)}
+.controls-stat .cs-label{font-size:12px;font-weight:700;color:var(--slate)}
+.controls-stat .cs-value{font-size:20px;font-weight:800;color:var(--ink)}
+.controls-stat .cs-sub{font-size:12px;color:var(--slate)}
+.settings-controls-checks{display:grid;gap:8px;margin-top:8px}
+.settings-controls-checks label{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;color:var(--ink)}
+.status-pill.status-void,.status-badge.void{background:#FEE2E2;color:#991B1B}
+.ex-group{margin-bottom:14px;border:1px solid var(--border);border-radius:12px;padding:12px}
+.ex-group h4{margin:0 0 8px;font-size:13px;font-weight:800;color:var(--ink)}
+.ex-row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid var(--border);font-size:12px}
+.ex-row:first-of-type{border-top:0}
+.audit-row{padding:8px 0;border-top:1px solid var(--border);font-size:12px;display:flex;flex-direction:column;gap:2px}
+.audit-row:first-child{border-top:0}
+.pickup-chip{display:inline-block;padding:2px 8px;border-radius:99px;background:#E0F2FE;color:#0369A1;font-size:11px;font-weight:800;letter-spacing:.04em}

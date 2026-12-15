@@ -468,6 +468,29 @@
                 <div id="recentJobs"><div class="empty-state" style="padding:12px;"><strong>No jobs yet</strong><span>Create your first job to see it here.</span></div></div>
             </div>
 
+            <!-- ─── OWNER CONTROLS: Exceptions & Cash Close ─── -->
+            <div class="card" id="controlsCard">
+                <div class="card-header">
+                    <h3 style="margin:0;font-size:15px;">Owner controls · Till &amp; exceptions</h3>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openAuditLogModal()">Audit log</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="openCashCloseModal()">Cash close</button>
+                    </div>
+                </div>
+                <div id="controlsSummaryBody" class="controls-summary-grid">
+                    <div class="controls-stat" onclick="openExceptionsModal()">
+                        <span class="cs-label">Exceptions (30d)</span>
+                        <strong class="cs-value" id="exTotalCount">—</strong>
+                        <span class="cs-sub" id="exSubLabel">Voids, discounts, unpaid</span>
+                    </div>
+                    <div class="controls-stat" onclick="openCashCloseModal()">
+                        <span class="cs-label">Expected cash today</span>
+                        <strong class="cs-value" id="ccExpectedCash">—</strong>
+                        <span class="cs-sub" id="ccSubLabel">Tap to close till</span>
+                    </div>
+                </div>
+            </div>
+
             <!-- Subscription status (no rate cards) -->
             
 <div id="plansSection" style="display:none;" aria-hidden="true">
@@ -534,6 +557,7 @@
                         <option value="completed">Completed</option>
                         <option value="collected">Collected</option>
                         <option value="cancelled">Cancelled</option>
+                        <option value="void">Voided</option>
                     </select>
                     <span class="toolbar-spacer"></span>
                     <button type="button" class="btn btn-outline btn-sm" onclick="openQuickCapture()">⚡ Quick</button>
@@ -644,6 +668,7 @@
                         <option value="all">All</option>
                         <option value="invoice">Invoices</option>
                         <option value="quotation">Quotations</option>
+                        <option value="void">Voided</option>
                     </select>
                     <button type="button" class="btn btn-outline btn-sm" onclick="openModal('quotation')">+ Quotation</button>
                     <button type="button" class="btn btn-primary btn-sm" onclick="openModal('invoice')">
@@ -1088,6 +1113,20 @@
                                 <p class="settings-section-desc">Tax is worked out last, after the express charge and any discount, and shown as its own line.</p>
                             </div>
                             <div class="card">
+                                <p class="settings-section-title">Anti-theft &amp; receipt controls</p>
+                                <p class="settings-section-desc">Require Owner PIN for high-risk actions and set default thermal/A4 receipt size.</p>
+                                <div class="form-grid">
+                                    <div class="form-group"><label>Max discount without PIN (%)</label><input type="number" id="ordMaxDiscount" min="0" max="100" step="1" value="10" /></div>
+                                    <div class="form-group"><label>Default receipt print size</label><select id="ordReceiptSize"><option value="58mm">58mm thermal</option><option value="80mm">80mm thermal</option><option value="a4">A4 / standard</option></select></div>
+                                </div>
+                                <div class="settings-controls-checks">
+                                    <label><input type="checkbox" id="ordPinVoid" checked /> Require Owner PIN to void orders or invoices</label>
+                                    <label><input type="checkbox" id="ordPinDiscount" checked /> Require Owner PIN for discounts above limit</label>
+                                    <label><input type="checkbox" id="ordPinRefund" checked /> Require Owner PIN for refunds &amp; write-offs</label>
+                                    <label><input type="checkbox" id="ordPickupCode" checked /> Require 4-digit pickup code when marking Collected</label>
+                                </div>
+                            </div>
+                            <div class="card">
                                 <button type="button" class="btn btn-primary" onclick="saveOrderSettings()">Save order settings</button>
                             </div>
                         </div>
@@ -1302,6 +1341,7 @@
         <span id="toastMessage">Success</span>
     </div>
 
+    <script src="assets/qrcode.js"></script>
     <script src="assets/dashboard.js"></script>
 
 

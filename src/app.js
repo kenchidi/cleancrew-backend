@@ -14,6 +14,7 @@ const { createInvoicesRouter } = require('./routes/invoices');
 const { createStaffRouter } = require('./routes/staff');
 const { createSettingsRouter } = require('./routes/settings');
 const { createPublicRouter } = require('./routes/public');
+const { createControlsRouter } = require('./routes/controls');
 
 function createApp(deps = {}) {
     const app = express();
@@ -54,6 +55,7 @@ function createApp(deps = {}) {
     app.use(createStaffRouter(deps));
     app.use(createSettingsRouter(deps));
     app.use(createPublicRouter(deps));
+    app.use(createControlsRouter(deps));
 
     // Clean JSON error response for CORS or malformed JSON
     app.use((err, req, res, next) => {
