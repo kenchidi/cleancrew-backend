@@ -13,18 +13,18 @@
         }
 
         :root {
-            --blue: #1A6DDB;
-            --blue-dark: #1258B8;
-            --blue-light: #EBF3FE;
-            --ink: #0F1F40;
+            --blue: #176B5B;
+            --blue-dark: #115447;
+            --blue-light: #E4F1ED;
+            --ink: #19332F;
             --white: #FFFFFF;
-            --slate: #6B7FA3;
-            --soft: #F4F7FC;
-            --border: #DDE6F5;
+            --slate: #667873;
+            --soft: #F1F6F4;
+            --border: #DCE7E3;
             --radius: 16px;
             --radius-sm: 10px;
-            --green: #16A34A;
-            --red: #DC2626;
+            --green: #176B5B;
+            --red: #A53F3F;
         }
 
         body {
@@ -199,34 +199,105 @@
         .toast.error {
             background: var(--red);
         }
+        .auth-container {
+            max-width: 980px;
+            padding: 0;
+            display: grid;
+            grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+            overflow: hidden;
+            border-radius: 24px;
+            box-shadow: 0 24px 70px rgba(25, 51, 47, .10);
+        }
+        .auth-brand {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 48px;
+            padding: 48px;
+            background: var(--blue-dark);
+            color: var(--white);
+        }
+        .brand-lockup { display: flex; align-items: center; gap: 12px; font-size: 18px; font-weight: 800; letter-spacing: -.03em; }
+        .brand-mark { display: grid; width: 38px; height: 38px; place-items: center; border: 1px solid rgba(255,255,255,.32); border-radius: 12px; font-size: 12px; letter-spacing: -.04em; }
+        .brand-copy { max-width: 360px; }
+        .brand-kicker { margin-bottom: 16px; color: #B9D7CC; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+        .brand-copy h2 { margin-bottom: 16px; font-size: clamp(30px, 4vw, 44px); line-height: 1.12; letter-spacing: -.045em; }
+        .brand-copy p { max-width: 330px; color: #D8E7E2; font-size: 15px; line-height: 1.65; }
+        .service-tags { display: flex; flex-wrap: wrap; gap: 10px; }
+        .service-tags span { padding: 9px 13px; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; color: #F3F8F6; font-size: 13px; font-weight: 600; }
+        .auth-form-panel { padding: 56px clamp(32px, 6vw, 72px); align-self: center; }
+        .auth-form-panel header { margin-bottom: 32px; }
+        .auth-eyebrow { margin-bottom: 8px; color: var(--blue); font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; }
+        .auth-title { color: var(--ink); font-size: 30px; line-height: 1.2; letter-spacing: -.04em; }
+        .sub { margin: 10px 0 0; text-align: left; line-height: 1.55; }
+        .form-group label { color: var(--ink); font-size: 13px; }
+        .form-group input { min-height: 48px; color: var(--ink); background: var(--white); }
+        .form-group input::placeholder { color: #87958F; }
+        .btn { min-height: 48px; background: var(--blue); }
+        .btn:hover { background: var(--blue-dark); }
+        .link { margin-top: 22px; }
+        .link .forgot-link { padding: 6px; border: 0; background: transparent; font: inherit; cursor: pointer; }
+        .link .forgot-link:focus-visible, .link a:focus-visible, .btn:focus-visible, .form-group input:focus-visible { outline: 3px solid #9BC8B9; outline-offset: 3px; }
+        @media (max-width: 720px) {
+            body { align-items: flex-start; padding: 16px; }
+            .auth-container { grid-template-columns: 1fr; max-width: 480px; margin: auto; }
+            .auth-brand { gap: 28px; padding: 28px; }
+            .brand-copy h2 { max-width: 380px; font-size: 30px; }
+            .brand-copy p { font-size: 14px; }
+            .auth-form-panel { padding: 32px 28px 36px; }
+            .auth-title { font-size: 26px; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+        }
     </style>
 </head>
 <body>
 
-    <div class="auth-container">
-        <div class="logo">🧹 Clean<span>Crew</span><span class="period">.</span></div>
-        <div class="sub">Login to your dashboard</div>
-
-        <div class="error-msg" id="errorMsg"></div>
-        <div class="success-msg" id="successMsg"></div>
-
-        <form id="loginForm">
-            <div class="form-group">
-                <label>Email Address</label>
-                <input type="email" id="email" placeholder="you@email.com" required />
+    <main class="auth-container" aria-label="CleanCrew sign in">
+        <section class="auth-brand" aria-labelledby="brandTitle">
+            <div class="brand-lockup">
+                <span class="brand-mark" aria-hidden="true">CC</span>
+                <span>CleanCrew</span>
             </div>
-            <div class="form-group">
-                <label>Password</label>
-                <input type="password" id="password" placeholder="Enter your password" required />
+            <div class="brand-copy">
+                <p class="brand-kicker">One workspace. Every service.</p>
+                <h2 id="brandTitle">Make room for a smoother day.</h2>
+                <p>Keep your cleaning and laundry work moving from one clear, dependable workspace.</p>
             </div>
-            <button type="submit" class="btn" id="loginBtn">Login →</button>
-        </form>
+            <div class="service-tags" aria-label="Services supported">
+                <span>Cleaning</span>
+                <span>Laundry</span>
+            </div>
+        </section>
+        <section class="auth-form-panel" aria-labelledby="signInTitle">
+            <header>
+                <p class="auth-eyebrow">Welcome back</p>
+                <h1 class="auth-title" id="signInTitle">Sign in to your workspace</h1>
+                <p class="sub">Use your account details to continue.</p>
+            </header>
 
-        <div class="link">
-            <div>Don't have an account? <a href="signup.html">Create one</a></div>
-            <div class="forgot-link" onclick="forgotPassword()">🔑 Forgot Password?</div>
-        </div>
-    </div>
+            <div class="error-msg" id="errorMsg" role="alert"></div>
+            <div class="success-msg" id="successMsg" role="status" aria-live="polite"></div>
+
+            <form id="loginForm">
+                <div class="form-group">
+                    <label for="email">Email address</label>
+                    <input type="email" id="email" name="email" placeholder="you@email.com" autocomplete="username" required />
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" name="password" placeholder="Enter your password" autocomplete="current-password" required />
+                </div>
+                <button type="submit" class="btn" id="loginBtn">Sign in</button>
+            </form>
+
+            <div class="link">
+                <div>Don&apos;t have an account? <a href="signup.html">Create one</a></div>
+                <button type="button" class="forgot-link" onclick="forgotPassword()">Forgot password?</button>
+            </div>
+        </section>
+    </main>
 
     <div class="toast" id="toast"></div>
 
@@ -243,7 +314,7 @@
             toast._timer = setTimeout(() => toast.classList.remove('show'), 4000);
         }
 
-        // ─── ✅ CHECK IF ALREADY LOGGED IN ─────────────────────
+        // ─── CHECK IF ALREADY LOGGED IN ─────────────────────
         // If user already has a token, redirect to dashboard
         const token = localStorage.getItem('cleancrew_token');
         if (token) {
@@ -260,12 +331,12 @@
                 });
                 const data = await response.json();
                 if (response.ok) {
-                    showToast('📧 Confirmation email resent! Check your inbox.', 'success');
+                    showToast('Confirmation email resent! Check your inbox.', 'success');
                 } else {
-                    showToast('⚠️ ' + (data.error || 'Failed to resend email'), 'error');
+                    showToast('' + (data.error || 'Failed to resend email'), 'error');
                 }
             } catch (error) {
-                showToast('⚠️ Could not connect to server', 'error');
+                showToast('Could not connect to server', 'error');
             }
         }
 
@@ -297,7 +368,7 @@
                 if (response.ok) {
                     localStorage.setItem('cleancrew_token', data.token);
                     localStorage.setItem('cleancrew_user', JSON.stringify(data.user));
-                    successMsg.textContent = '✅ Login successful! Redirecting...';
+                    successMsg.textContent = 'Sign in successful. Redirecting…';
                     successMsg.classList.add('show');
                     setTimeout(() => {
                         window.location.href = 'dashboard.html';
@@ -306,25 +377,25 @@
                     errorMsg.innerHTML = `
                         ${data.error}
                         <br><br>
-                        <button onclick="resendConfirmationEmail('${email}')" class="btn btn-primary btn-sm">
-                            🔄 Resend Confirmation Email
+                        <button type="button" onclick="resendConfirmationEmail('${email}')" class="btn btn-primary btn-sm">
+                            Resend confirmation email
                         </button>
                     `;
                     errorMsg.classList.add('show');
                     loginBtn.disabled = false;
-                    loginBtn.textContent = 'Login →';
+                    loginBtn.textContent = 'Sign in';
                 } else {
                     errorMsg.textContent = data.error || 'Login failed. Please try again.';
                     errorMsg.classList.add('show');
                     loginBtn.disabled = false;
-                    loginBtn.textContent = 'Login →';
+                    loginBtn.textContent = 'Sign in';
                 }
             } catch (error) {
-                errorMsg.textContent = '⚠️ Could not connect to server. Please try again.';
+                errorMsg.textContent = 'Could not connect to server. Please try again.';
                 errorMsg.classList.add('show');
                 console.error('Fetch error:', error);
                 loginBtn.disabled = false;
-                loginBtn.textContent = 'Login →';
+                loginBtn.textContent = 'Sign in';
             }
         });
 
@@ -333,7 +404,7 @@
             const email = document.getElementById('email').value.trim();
             
             if (!email) {
-                showToast('⚠️ Please enter your email address first', 'error');
+                showToast('Please enter your email address first', 'error');
                 return;
             }
             
@@ -347,12 +418,12 @@
                 const data = await response.json();
                 
                 if (response.ok) {
-                    showToast('✅ Password reset email sent! Check your inbox.', 'success');
+                    showToast('Password reset email sent! Check your inbox.', 'success');
                 } else {
-                    showToast('⚠️ ' + (data.error || 'Failed to send reset email'), 'error');
+                    showToast('' + (data.error || 'Failed to send reset email'), 'error');
                 }
             } catch (error) {
-                showToast('⚠️ Could not connect to server', 'error');
+                showToast('Could not connect to server', 'error');
             }
         }
     </script>
