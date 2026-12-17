@@ -122,6 +122,10 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                     Invoices
                 </button>
+                <button type="button" data-tab="till" onclick="switchTab('till')">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                    Till &amp; Money
+                </button>
                 <button type="button" data-tab="settings" onclick="switchTab('settings')">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                     Settings
@@ -539,6 +543,55 @@
                 </div>
             </div>
         </div><!-- /tab-overview -->
+
+        <!-- ════ TILL & MONEY TAB ════ -->
+        <div class="tab-content" id="tab-till">
+            <div class="card" style="margin-bottom:14px;">
+                <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3 style="margin:0;">💵 Today's Till &amp; Cash Close</h3>
+                        <p style="margin:4px 0 0;font-size:13px;color:var(--slate);" id="tillDateLabel">Reconcile physical cash vs recorded payments &amp; expenses.</p>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openCashCloseModal()">Close Till</button>
+                </div>
+                <div class="controls-summary-grid" style="margin-top:10px;">
+                    <div class="controls-stat" onclick="openCashCloseModal()">
+                        <span class="cs-label">Expected cash in drawer</span>
+                        <strong class="cs-value" id="tillExpectedCash">—</strong>
+                        <span class="cs-sub" id="tillCashBreakdown">Cash in − refunds − cash expenses</span>
+                    </div>
+                    <div class="controls-stat" style="cursor:default;">
+                        <span class="cs-label">Transfers &amp; POS today</span>
+                        <strong class="cs-value" id="tillDigitalTotal">—</strong>
+                        <span class="cs-sub" id="tillDigitalSub">Excluded from cash drawer</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card" style="margin-bottom:14px;">
+                <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3 style="margin:0;">💸 Daily Expenses</h3>
+                        <p style="margin:4px 0 0;font-size:13px;color:var(--slate);">Log fuel, detergent, transport, or staff payouts.</p>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="openExpensesModal()">+ Record Expense</button>
+                </div>
+                <div id="tillExpensesList"><p style="color:var(--slate);font-size:13px;margin:0;">Open this tab to load recent expenses…</p></div>
+            </div>
+
+            <div class="card" id="tillControlsCard">
+                <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+                    <div>
+                        <h3 style="margin:0;">🛡️ Owner Exceptions &amp; Audit Log</h3>
+                        <p style="margin:4px 0 0;font-size:13px;color:var(--slate);">Review voids, high discounts, below-list pricing, and order gaps.</p>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openExceptionsModal()">View Exceptions</button>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openAuditLogModal()">View Audit Log</button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- ════ JOBS TAB ════ -->
         <div class="tab-content" id="tab-jobs">

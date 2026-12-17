@@ -740,6 +740,8 @@
             if (exBtn) exBtn.style.display = actorHasPerm('view_exceptions') ? '' : 'none';
             var auBtn = document.querySelector('[onclick*="openAuditLogModal"]');
             if (auBtn) auBtn.style.display = actorHasPerm('view_audit_logs') ? '' : 'none';
+            var tillCtrl = document.getElementById('tillControlsCard');
+            if (tillCtrl) tillCtrl.style.display = (actorHasPerm('view_exceptions') || actorHasPerm('view_audit_logs')) ? '' : 'none';
             if (isStaff && !actorHasPerm('view_revenue')) {
                 var revLockBtn = document.getElementById('revLockBtn');
                 if (revLockBtn) revLockBtn.style.display = 'none';
@@ -1552,6 +1554,9 @@
                 }
                 if (tab === 'clients') {
                     try { if (typeof renderClients === 'function') renderClients(clientsData || []); } catch (eC) { console.error(eC); }
+                }
+                if (tab === 'till') {
+                    try { if (typeof loadTillTab === 'function') loadTillTab(); } catch (eT) { console.error(eT); }
                 }
                 if (tab === 'inventory') {
                     try { if (typeof renderInventory === 'function') renderInventory(); } catch (eI) { console.error(eI); }
@@ -9120,4 +9125,59 @@ function orderNumberPrefix(settings, code, when) {
             }).catch(function(err) {
                 showToast(err.message || 'Could not delete expense', 'error');
             });
+        }
+
+
+        function loadTillTab() {
+            var expEl = document.getElementById('tillExpectedCash');
+            var brkEl = document.getElementById('tillCashBreakdown');
+            var digEl = document.getElementById('tillDigitalTotal');
+            var digSub = document.getElementById('tillDigitalSub');
+            var dateEl = document.getElementById('tillDateLabel');
+            var listEl = document.getElementById('tillExpensesList');
+
+            if (actorHasPerm('cash_close')) {
+                apiFetch('/cash-close/preview')
+                    .then(function(r) { return r.ok ? r.json() : null; })
+                    .then(function(p) {
+                        if (!p) return;
+                        if (dateEl && p.date) dateEl.textContent = 'Till summary for ' + p.date;
+                        if (expEl) expEl.textContent = formatMoneyExact(p.expected_cash || 0);
+                        if (brkEl) {
+                            brkEl.textContent = 'In: ' + formatMoneyExact(p.cash_in || 0) +
+                                (p.cash_expenses ? ' · Exp: −' + formatMoneyExact(p.cash_expenses) : '');
+                        }
+                        var dig = Number(p.transfer_total || 0) + Number(p.pos_total || 0);
+                        if (digEl) digEl.textContent = formatMoneyExact(dig);
+                        if (digSub) digSub.textContent = 'Transfer: ' + formatMoneyExact(p.transfer_total || 0) + ' · POS: ' + formatMoneyExact(p.pos_total || 0);
+                    })
+                    .catch(function() {});
+            } else if (expEl) {
+                expEl.textContent = 'Restricted';
+            }
+
+            if (listEl) {
+                apiFetch('/expenses?limit=25')
+                    .then(function(r) { return r.ok ? r.json() : []; })
+                    .then(function(rows) {
+                        if (!rows || !rows.length) {
+                            listEl.innerHTML = '<p style="color:var(--slate);font-size:13px;margin:0;">No expenses recorded yet. Tap "+ Record Expense" to log daily spend.</p>';
+                            return;
+                        }
+                        var total = rows.reduce(function(s, x) { return s + Number(x.amount || 0); }, 0);
+                        listEl.innerHTML =
+                            '<div style="display:flex;justify-content:space-between;margin-bottom:8px;font-size:13px;">' +
+                            '<strong>' + rows.length + ' recent entries</strong>' +
+                            '<strong style="color:var(--red);">Total: ' + formatMoneyExact(total) + '</strong></div>' +
+                            rows.slice(0, 12).map(function(ex) {
+                                return '<div class="ex-row">' +
+                                    '<div><strong>' + opsEsc(ex.category || 'Expense') + '</strong> · <span style="color:var(--slate);">' + opsEsc(ex.method || 'Cash') + ' · ' + opsEsc(ex.expense_date || '') + '</span>' +
+                                    (ex.note ? '<div style="color:var(--slate);font-size:11px;">' + opsEsc(ex.note) + '</div>' : '') + '</div>' +
+                                    '<div><strong>' + formatMoneyExact(ex.amount) + '</strong></div></div>';
+                            }).join('');
+                    })
+                    .catch(function() {
+                        listEl.innerHTML = '<p style="color:var(--slate);font-size:13px;margin:0;">Could not load expenses.</p>';
+                    });
+            }
         }
