@@ -19,8 +19,26 @@ const DEFAULT_BUSINESS_SETTINGS = {
         require_pin_for_refund: true,
         require_pickup_code: true,
         receipt_size: '58mm'
-    }
+    },
+    auto_price_list: []
 };
+
+const AUTO_VEHICLE_SIZES = [
+    { key: 'sedan', label: 'Sedan / Hatchback' },
+    { key: 'suv', label: 'SUV / 4x4' },
+    { key: 'truck', label: 'Truck / Pickup' },
+    { key: 'van_bus', label: 'Van / Bus' },
+    { key: 'bike', label: 'Bike / Keke' }
+];
+
+const DEFAULT_AUTO_PRICE_STARTER = [
+    { id: 'auto_basic_wash', name: 'Basic Wash', prices: { sedan: 2500, suv: 3500, truck: 4500, van_bus: 5000, bike: 1000 } },
+    { id: 'auto_full_wash', name: 'Full Wash', prices: { sedan: 4000, suv: 5500, truck: 7000, van_bus: 8000, bike: 1500 } },
+    { id: 'auto_interior_detail', name: 'Interior Detail', prices: { sedan: 12000, suv: 16000, truck: 18000, van_bus: 22000 } },
+    { id: 'auto_full_detail', name: 'Full Detail', prices: { sedan: 25000, suv: 35000, truck: 40000, van_bus: 45000 } },
+    { id: 'auto_engine_wash', name: 'Engine Wash', prices: { sedan: 3500, suv: 4500, truck: 5500, van_bus: 6000 } },
+    { id: 'auto_wax_polish', name: 'Wax & Polish', prices: { sedan: 10000, suv: 14000, truck: 16000, van_bus: 18000 } }
+];
 
 const LAUNDRY_SERVICES = [
     { key: 'wash_fold', label: 'Wash & Fold' },
@@ -88,7 +106,8 @@ function sanitizeBusinessSettings(input) {
             receipt_size: ['58mm', '80mm', 'a4'].indexOf(String(ctrl.receipt_size || '').toLowerCase()) !== -1
                 ? String(ctrl.receipt_size).toLowerCase()
                 : d.controls.receipt_size
-        }
+        },
+        auto_price_list: sanitizeAutoPriceList(src.auto_price_list)
     };
 }
 
@@ -270,6 +289,56 @@ function sanitizeOrderItems(items) {
     }).filter(Boolean);
 }
 
+function vehicleTypeToSizeKey(vehicleType) {
+    const v = String(vehicleType || '').trim().toLowerCase();
+    if (!v) return 'sedan';
+    if (v === 'suv' || v.includes('4x4') || v.includes('jeep') || v.includes('crossover')) return 'suv';
+    if (v === 'truck' || v.includes('pickup') || v.includes('hilux')) return 'truck';
+    if (v === 'van' || v === 'bus' || v === 'van_bus' || v.includes('van') || v.includes('bus') || v.includes('minivan')) return 'van_bus';
+    if (v === 'bike' || v.includes('keke') || v.includes('motor')) return 'bike';
+    return 'sedan';
+}
+
+function sanitizeAutoPriceList(raw) {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let i = 0; i < raw.length && out.length < 100; i++) {
+        const it = raw[i];
+        if (!it || typeof it !== 'object') continue;
+        const name = String(it.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const prices = {};
+        const srcP = it.prices && typeof it.prices === 'object' ? it.prices : {};
+        AUTO_VEHICLE_SIZES.forEach(function (sz) {
+            const val = srcP[sz.key];
+            if (val != null && val !== '' && isFinite(Number(val)) && Number(val) >= 0) {
+                prices[sz.key] = round2(clampNumber(val, 0, 100000000, 0));
+            }
+        });
+        const id = String(it.id || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || ('auto_' + (out.length + 1));
+        out.push({ id, name, prices });
+    }
+    return out;
+}
+
+function lookupAutoListPrice(autoPriceList, serviceName, vehicleType) {
+    const list = Array.isArray(autoPriceList) ? autoPriceList : [];
+    const target = String(serviceName || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const sizeKey = vehicleTypeToSizeKey(vehicleType);
+    if (!target) return { matched: false, list_price: null, size_key: sizeKey, service_name: null };
+    const row = list.find(function (it) { return String(it.name || '').trim().toLowerCase() === target; });
+    if (!row || !row.prices) return { matched: false, list_price: null, size_key: sizeKey, service_name: null };
+    const p = row.prices[sizeKey];
+    if (p == null || !isFinite(Number(p))) {
+        return { matched: false, list_price: null, size_key: sizeKey, service_name: row.name };
+    }
+    return { matched: true, list_price: round2(Number(p)), size_key: sizeKey, service_name: row.name };
+}
+
 async function getPriceList(userId, db = supabase) {
     try {
         const { data, error } = await db
@@ -290,6 +359,8 @@ module.exports = {
     DEFAULT_BUSINESS_SETTINGS,
     LAUNDRY_SERVICES,
     PRICE_CATEGORIES,
+    AUTO_VEHICLE_SIZES,
+    DEFAULT_AUTO_PRICE_STARTER,
     round2,
     clampNumber,
     sanitizeBusinessSettings,
@@ -302,5 +373,8 @@ module.exports = {
     serviceKeyFromLabel,
     sanitizePriceList,
     sanitizeOrderItems,
-    getPriceList
+    getPriceList,
+    vehicleTypeToSizeKey,
+    sanitizeAutoPriceList,
+    lookupAutoListPrice
 };

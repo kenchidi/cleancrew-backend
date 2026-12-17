@@ -10,13 +10,17 @@ const {
     verifyPinHash,
     signPinApprovalToken
 } = require('../services/audit');
+const { requirePermission } = require('../services/staffAuth');
 const {
     LAUNDRY_SERVICES,
     PRICE_CATEGORIES,
+    AUTO_VEHICLE_SIZES,
+    DEFAULT_AUTO_PRICE_STARTER,
     sanitizeBusinessSettings,
     getBusinessSettings,
     sanitizePriceList,
-    getPriceList
+    getPriceList,
+    sanitizeAutoPriceList
 } = require('../services/pricing');
 
 function createSettingsRouter(deps = {}) {
@@ -109,7 +113,7 @@ function createSettingsRouter(deps = {}) {
         }
     });
 
-    router.post('/api/owner-pin/set', authMiddleware, async (req, res) => {
+    router.post('/api/owner-pin/set', authMiddleware, requirePermission('manage_settings'), async (req, res) => {
         try {
             const pin = String(req.body.pin || '').trim();
             const current = String(req.body.current_pin || '').trim();
@@ -382,7 +386,7 @@ function createSettingsRouter(deps = {}) {
         }
     });
 
-    router.put('/api/business-settings', authMiddleware, async (req, res) => {
+    router.put('/api/business-settings', authMiddleware, requirePermission('manage_settings'), async (req, res) => {
         try {
             const settings = sanitizeBusinessSettings(req.body);
             const { error } = await db
@@ -421,7 +425,7 @@ function createSettingsRouter(deps = {}) {
         }
     });
 
-    router.put('/api/price-list', authMiddleware, async (req, res) => {
+    router.put('/api/price-list', authMiddleware, requirePermission('manage_settings'), async (req, res) => {
         try {
             const items = sanitizePriceList(req.body);
             const { error } = await db
@@ -440,6 +444,48 @@ function createSettingsRouter(deps = {}) {
                 });
             }
             res.json({ items, persisted: true, services: LAUNDRY_SERVICES, categories: PRICE_CATEGORIES });
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    // ─── AUTO VEHICLE-SIZE PRICE MATRIX ─────────────────────────
+    router.get('/api/auto-price-list', authMiddleware, async (req, res) => {
+        try {
+            const { settings, persisted } = await getBusinessSettings(req.user.id, db);
+            res.json({
+                items: Array.isArray(settings.auto_price_list) ? settings.auto_price_list : [],
+                sizes: AUTO_VEHICLE_SIZES,
+                starter: DEFAULT_AUTO_PRICE_STARTER,
+                persisted: !!persisted
+            });
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    router.put('/api/auto-price-list', authMiddleware, requirePermission('manage_settings'), async (req, res) => {
+        try {
+            const incomingItems = Array.isArray(req.body) ? req.body : (req.body && req.body.items);
+            const items = sanitizeAutoPriceList(incomingItems);
+            const { settings: current } = await getBusinessSettings(req.user.id, db);
+            const merged = sanitizeBusinessSettings({ ...current, auto_price_list: items });
+            const { error } = await db
+                .from('business_settings')
+                .upsert(
+                    { user_id: req.user.id, settings: merged, updated_at: new Date().toISOString() },
+                    { onConflict: 'user_id' }
+                );
+            if (error) {
+                const missing = /relation|does not exist|schema cache/i.test(error.message || '');
+                return res.status(missing ? 503 : 500).json({
+                    error: missing
+                        ? 'Order settings are not set up yet. Run migrations_laundry_ops.sql in Supabase, then try again.'
+                        : error.message,
+                    code: missing ? 'MIGRATION_REQUIRED' : undefined
+                });
+            }
+            res.json({ items: merged.auto_price_list, sizes: AUTO_VEHICLE_SIZES, starter: DEFAULT_AUTO_PRICE_STARTER, persisted: true });
         } catch (error) {
             res.status(500).json({ error: error.message });
         }

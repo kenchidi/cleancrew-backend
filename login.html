@@ -267,7 +267,11 @@
     <div class="main">
         <div class="card">
             <h1>Welcome back</h1>
-            <div class="sub" id="statusMessage">Log in to run your cleaning or laundry business.</div>
+            <div class="sub" id="statusMessage">Log in to run your cleaning, laundry or auto business.</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;background:rgba(11,21,38,0.05);padding:4px;border-radius:12px;">
+                <button type="button" id="tabOwnerLogin" onclick="setLoginMode('owner')" style="padding:8px 10px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,0.08);">Owner Login</button>
+                <button type="button" id="tabStaffLogin" onclick="setLoginMode('staff')" style="padding:8px 10px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:transparent;color:var(--slate);">Staff Login</button>
+            </div>
             <div class="error-msg" id="errorMsg"></div>
             <div class="success-msg" id="successMsg"></div>
             
@@ -287,8 +291,30 @@
                 </button>
             </form>
 
+            <form id="staffLoginForm" style="display:none;">
+                <div class="form-group">
+                    <label for="staffShop">Shop Code or Owner Email</label>
+                    <input type="text" id="staffShop" placeholder="e.g. CC-4F8A21 or owner@shop.com" required autocomplete="off"/>
+                </div>
+                <div class="form-group">
+                    <label for="staffIdentifier">Your Name or Phone</label>
+                    <input type="text" id="staffIdentifier" placeholder="e.g. Chidi or 08031234567" required autocomplete="off"/>
+                </div>
+                <div class="form-group">
+                    <label for="staffPin">Staff PIN (4–6 digits)</label>
+                    <input type="password" id="staffPin" inputmode="numeric" maxlength="6" placeholder="Enter your PIN" required autocomplete="off"/>
+                </div>
+                <button type="submit" class="btn btn-primary" id="staffLoginBtn">
+                    <svg class="icon"><use href="#ic-arrow"/></svg>
+                    Staff Log in
+                </button>
+            </form>
+
             
             <div class="card-foot">New here? <a href="signup.html">Create a free account</a></div>
+            <div style="margin-top:12px;font-size:0.78rem;color:var(--slate);text-align:center;line-height:1.5;">
+                <a href="privacy.html">Privacy Policy</a> · <a href="terms.html">Terms of Service</a> · <a href="mailto:hello@cleancrewapp.com">hello@cleancrewapp.com</a> · <a href="tel:+2347057295546">07057295546</a>
+            </div>
         </div>
     </div>
 
@@ -352,6 +378,62 @@
         const errorMsg = document.getElementById('errorMsg');
         const successMsg = document.getElementById('successMsg');
         const loginBtn = document.getElementById('loginBtn');
+
+        function setLoginMode(mode) {
+            const ownerForm = document.getElementById('loginForm');
+            const staffForm = document.getElementById('staffLoginForm');
+            const tabO = document.getElementById('tabOwnerLogin');
+            const tabS = document.getElementById('tabStaffLogin');
+            errorMsg.classList.remove('show');
+            successMsg.classList.remove('show');
+            if (mode === 'staff') {
+                ownerForm.style.display = 'none';
+                staffForm.style.display = 'block';
+                tabS.style.background = '#fff'; tabS.style.color = 'var(--ink)'; tabS.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+                tabO.style.background = 'transparent'; tabO.style.color = 'var(--slate)'; tabO.style.boxShadow = 'none';
+            } else {
+                ownerForm.style.display = 'block';
+                staffForm.style.display = 'none';
+                tabO.style.background = '#fff'; tabO.style.color = 'var(--ink)'; tabO.style.boxShadow = '0 1px 3px rgba(0,0,0,0.08)';
+                tabS.style.background = 'transparent'; tabS.style.color = 'var(--slate)'; tabS.style.boxShadow = 'none';
+            }
+        }
+
+        const staffFormEl = document.getElementById('staffLoginForm');
+        if (staffFormEl) {
+            staffFormEl.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                errorMsg.classList.remove('show');
+                successMsg.classList.remove('show');
+                const btn = document.getElementById('staffLoginBtn');
+                btn.disabled = true;
+                btn.innerHTML = '<svg class="icon"><use href="#ic-sparkle"/></svg> Signing in...';
+                try {
+                    const res = await fetch(SERVER_URL + '/api/staff/login', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            shop: document.getElementById('staffShop').value.trim(),
+                            identifier: document.getElementById('staffIdentifier').value.trim(),
+                            pin: document.getElementById('staffPin').value.trim()
+                        })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Staff login failed');
+                    localStorage.setItem('cleancrew_token', data.token);
+                    localStorage.removeItem('cleancrew_refresh_token');
+                    localStorage.setItem('cleancrew_user', JSON.stringify(data.user || {}));
+                    successMsg.textContent = 'Welcome, ' + ((data.actor && data.actor.staffName) || 'Staff') + '! Redirecting...';
+                    successMsg.classList.add('show');
+                    setTimeout(function() { window.location.href = 'dashboard.html'; }, 800);
+                } catch (err) {
+                    errorMsg.textContent = err.message || 'Could not log in.';
+                    errorMsg.classList.add('show');
+                    btn.disabled = false;
+                    btn.innerHTML = '<svg class="icon"><use href="#ic-arrow"/></svg> Staff Log in';
+                }
+            });
+        }
 
         form.addEventListener('submit', async function(e) {
             e.preventDefault();

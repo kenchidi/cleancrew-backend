@@ -369,7 +369,7 @@
         </style>
 
 
-        <div class="pc-card" id="pricingCoachCard">
+        <div class="pc-card only-cleaning" id="pricingCoachCard">
             <h3>Pricing Coach <span class="pc-badge">New</span></h3>
             <p>Build a profitable price from labour, supplies, transport and your target margin — not a guess.</p>
             <div class="pc-actions">
@@ -391,8 +391,9 @@
                     <h3 style="margin:0;font-size:15px;">Quick actions</h3>
                 </div>
                 <div class="quick-actions">
-                    <button type="button" class="qa-btn" onclick="openPricingCoach()"><strong>Pricing Coach</strong><span>Price a job from your real costs</span></button>
-                    <button type="button" class="qa-btn" onclick="openModal('job')"><strong>+ New Job</strong><span>Create a cleaning or laundry job</span></button>
+                    <button type="button" class="qa-btn only-cleaning" onclick="openPricingCoach()"><strong>Pricing Coach</strong><span>Price a job from your real costs</span></button>
+                    <button type="button" class="qa-btn" onclick="openModal('job')"><strong>+ New Job</strong><span>Create a job</span></button>
+                    <button type="button" class="qa-btn" onclick="openExpensesModal()"><strong>💸 + Expense</strong><span>Log daily spend &amp; supplies</span></button>
                     <button type="button" class="qa-btn" onclick="openQuickCapture()"><strong>⚡ Quick capture</strong><span>Customer waiting at the counter</span></button>
                     <button type="button" class="qa-btn" onclick="openModal('client')"><strong>+ Add client</strong><span>Save a new customer</span></button>
                     <button type="button" class="qa-btn" onclick="openModal('invoice')"><strong>Create invoice</strong><span>Send an invoice and get paid</span></button>
@@ -473,6 +474,7 @@
                 <div class="card-header">
                     <h3 style="margin:0;font-size:15px;">Owner controls · Till &amp; exceptions</h3>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openExpensesModal()">💸 Expenses</button>
                         <button type="button" class="btn btn-outline btn-sm" onclick="openAuditLogModal()">Audit log</button>
                         <button type="button" class="btn btn-primary btn-sm" onclick="openCashCloseModal()">Cash close</button>
                     </div>
@@ -635,11 +637,18 @@
 
         <div class="tab-content" id="tab-staff">
             <div class="card">
-                <div class="card-header">
-                    <h3><svg class="icon"><use href="#ic-users"/></svg> Staff</h3>
-                    <button type="button" class="btn btn-primary btn-sm" onclick="openModal('staff')">
-                        <svg class="icon"><use href="#ic-plus"/></svg> Add Staff
-                    </button>
+                <div class="card-header" style="flex-wrap:wrap;gap:10px;">
+                    <h3><svg class="icon"><use href="#ic-users"/></svg> Staff &amp; Logins</h3>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" onclick="openStaffSwitchModal()">🔄 Switch to Staff</button>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="openModal('staff')">
+                            <svg class="icon"><use href="#ic-plus"/></svg> Add Staff
+                        </button>
+                    </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:14px;font-size:13px;">
+                    <span><strong>Shop Code (for staff login on their own phone):</strong> <code id="staffShopCode" style="font-weight:800;color:var(--blue);background:var(--blue-light);padding:2px 8px;border-radius:6px;">—</code></span>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="copyShopCode()">Copy code</button>
                 </div>
                 <div class="table-wrap">
                     <table>
@@ -649,6 +658,8 @@
                                 <th>Name</th>
                                 <th>Phone</th>
                                 <th>Role</th>
+                                <th>Access</th>
+                                <th>Login</th>
                                 <th>Jobs Assigned</th>
                                 <th>Action</th>
                             </tr>
@@ -782,7 +793,7 @@
                     <button type="button" class="active" data-settings-panel="business" onclick="switchSettingsPanel('business')">Business</button>
                     <button type="button" data-settings-panel="public" onclick="switchSettingsPanel('public')">Public page</button>
                     <button type="button" data-settings-panel="payments" onclick="switchSettingsPanel('payments')">Payments &amp; invoices</button>
-                    <button type="button" data-settings-panel="orders" onclick="switchSettingsPanel('orders')">Orders &amp; pricing</button>
+                    <button type="button" class="only-laundry" data-settings-panel="orders" onclick="switchSettingsPanel('orders')">Orders &amp; pricing</button>
                     <button type="button" data-settings-panel="prices" onclick="switchSettingsPanel('prices')">Price list</button>
                     <button type="button" data-settings-panel="billing" onclick="switchSettingsPanel('billing')">Billing &amp; usage</button>
                     <button type="button" data-settings-panel="locations" onclick="switchSettingsPanel('locations')">Locations</button>
@@ -1132,23 +1143,45 @@
                         </div>
 
                         <div class="settings-panel" id="settingsPanel-prices" oninput="event.stopPropagation()" onchange="event.stopPropagation()" onkeydown="if(event.key==='Enter'&&event.target.tagName!=='TEXTAREA'){event.preventDefault();}">
-                            <div class="card" style="margin-top:14px;">
-                                <p class="settings-section-title">Laundry price list</p>
-                                <p class="settings-section-desc">Set a price for each item and service, once. Orders then take one tap per item. Leave a price blank if you do not offer that service for the item.</p>
-                                <div class="pl-toolbar">
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="plAddItem()">+ Add item</button>
-                                    <button type="button" class="btn btn-outline btn-sm" onclick="plAddStarter()">Add common items</button>
-                                    <input type="search" id="plSearch" placeholder="Search items" oninput="plRender()" />
+                            <div class="only-laundry">
+                                <div class="card" style="margin-top:14px;">
+                                    <p class="settings-section-title">Laundry price list</p>
+                                    <p class="settings-section-desc">Set a price for each item and service, once. Orders then take one tap per item. Leave a price blank if you do not offer that service for the item.</p>
+                                    <div class="pl-toolbar">
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="plAddItem()">+ Add item</button>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="plAddStarter()">Add common items</button>
+                                        <input type="search" id="plSearch" placeholder="Search items" oninput="plRender()" />
+                                    </div>
+                                    <div id="plStatus" class="pl-status"></div>
                                 </div>
-                                <div id="plStatus" class="pl-status"></div>
+                                <div id="plItems"></div>
+                                <div class="card pl-savebar"><button type="button" class="btn btn-primary" onclick="plSave()">Save price list</button></div>
                             </div>
-                            <div id="plItems"></div>
-                            <div class="card pl-savebar"><button type="button" class="btn btn-primary" onclick="plSave()">Save price list</button></div>
+
+                            <div class="only-auto">
+                                <div class="card" style="margin-top:14px;">
+                                    <p class="settings-section-title">Auto wash &amp; detailing price matrix</p>
+                                    <p class="settings-section-desc">Set prices by vehicle size (Sedan, SUV, Truck, Van/Bus, Bike). New Auto jobs will auto-fill the right price when you pick a service and vehicle type.</p>
+                                    <div class="pl-toolbar">
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="autoPlAddService()">+ Add service</button>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="autoPlAddStarter()">Load common packages</button>
+                                        <input type="search" id="autoPlSearch" placeholder="Search services" oninput="autoPlRender()" />
+                                    </div>
+                                    <div id="autoPlStatus" class="pl-status"></div>
+                                </div>
+                                <div id="autoPlItems"></div>
+                                <div class="card pl-savebar"><button type="button" class="btn btn-primary" onclick="autoPlSave()">Save Auto price list</button></div>
+                            </div>
+
+                            <div class="card only-cleaning" style="margin-top:14px;">
+                                <p class="settings-section-title">Cleaning pricing</p>
+                                <p class="settings-section-desc">Use <strong>Pricing Coach</strong> on the Overview tab to calculate quotes from cleaner hours, supplies, transport, and margin. You can set your defaults under <strong>Preferences</strong>.</p>
+                            </div>
                         </div>
 
                         <div class="settings-panel" id="settingsPanel-preferences">
 
-                            <div class="card" style="margin-top:14px;">
+                            <div class="card only-cleaning" style="margin-top:14px;">
                                 <p class="settings-section-title">Pricing profile</p>
                                 <p class="settings-section-desc">Defaults for Pricing Coach. Edit once — used on every quote.</p>
                                 <div class="form-grid">

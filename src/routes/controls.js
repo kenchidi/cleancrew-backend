@@ -6,6 +6,7 @@ const { authenticate } = require('../middleware/authenticate');
 const { updateWithSchemaFallback } = require('../services/dbHelpers');
 const { round2, getBusinessSettings } = require('../services/pricing');
 const { requireOwnerPinForAction, recordAuditLog } = require('../services/audit');
+const { requirePermission, getActorLabel } = require('../services/staffAuth');
 const { effectiveDiscountPct, findBelowListItems } = require('./jobs');
 
 function localDateYmd(utcOffsetMinutes, now = new Date()) {
@@ -89,7 +90,7 @@ function createControlsRouter(deps = {}) {
         }
     });
 
-    router.post('/api/jobs/:id/payments', authMiddleware, async (req, res) => {
+    router.post('/api/jobs/:id/payments', authMiddleware, requirePermission('record_payments'), async (req, res) => {
         try {
             const userId = req.user.id;
             const jobId = req.params.id;
@@ -168,7 +169,7 @@ function createControlsRouter(deps = {}) {
                 reference,
                 note,
                 paid_at: new Date().toISOString(),
-                recorded_by: req.user.email || userId
+                recorded_by: getActorLabel(req)
             };
             const inserted = await db.from('payments').insert(entry).select().single();
             if (inserted.error) {
@@ -203,7 +204,7 @@ function createControlsRouter(deps = {}) {
                 beforeData: { amount_paid: paid, payment_status: job.payment_status || 'unpaid' },
                 afterData: { amount_paid: newPaid, payment_status: newPayStatus, method },
                 pinApproved,
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             res.status(201).json({
@@ -220,7 +221,7 @@ function createControlsRouter(deps = {}) {
     });
 
     // ─── AUDIT LOGS ─────────────────────────────────────────────
-    router.get('/api/audit-logs', authMiddleware, async (req, res) => {
+    router.get('/api/audit-logs', authMiddleware, requirePermission('view_audit_logs'), async (req, res) => {
         try {
             const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 80));
             let query = db
@@ -245,7 +246,7 @@ function createControlsRouter(deps = {}) {
     });
 
     // ─── EXCEPTIONS REPORT ──────────────────────────────────────
-    router.get('/api/controls/exceptions', authMiddleware, async (req, res) => {
+    router.get('/api/controls/exceptions', authMiddleware, requirePermission('view_exceptions'), async (req, res) => {
         try {
             const userId = req.user.id;
             const days = Math.min(365, Math.max(1, parseInt(req.query.days, 10) || 30));
@@ -455,7 +456,27 @@ function createControlsRouter(deps = {}) {
             }
         });
 
-        const expectedCash = round2(cashIn - cashRefund);
+        let cashExpenses = 0;
+        let otherExpenses = 0;
+        let expenseCount = 0;
+        try {
+            const expRes = await db
+                .from('expenses')
+                .select('*')
+                .eq('user_id', userId)
+                .eq('expense_date', targetDate);
+            if (!expRes.error && Array.isArray(expRes.data)) {
+                expenseCount = expRes.data.length;
+                expRes.data.forEach((ex) => {
+                    const a = Number(ex.amount || 0);
+                    const m = String(ex.method || 'cash').toLowerCase();
+                    if (m === 'cash') cashExpenses += a;
+                    else otherExpenses += a;
+                });
+            }
+        } catch (_) {}
+
+        const expectedCash = round2(cashIn - cashRefund - cashExpenses);
         let lastClose = null;
         try {
             const lc = await db
@@ -474,6 +495,10 @@ function createControlsRouter(deps = {}) {
             expected_cash: expectedCash,
             cash_in: round2(cashIn),
             cash_refunds: round2(cashRefund),
+            cash_expenses: round2(cashExpenses),
+            other_expenses: round2(otherExpenses),
+            expenses_total: round2(cashExpenses + otherExpenses),
+            expense_count: expenseCount,
             transfer_total: round2(transferTotal),
             pos_total: round2(posTotal),
             other_total: round2(otherTotal),
@@ -482,7 +507,7 @@ function createControlsRouter(deps = {}) {
         };
     }
 
-    router.get('/api/cash-close/preview', authMiddleware, async (req, res) => {
+    router.get('/api/cash-close/preview', authMiddleware, requirePermission('cash_close'), async (req, res) => {
         try {
             res.json(await computeCashClosePreview(req.user.id, req.query.date));
         } catch (error) {
@@ -491,7 +516,7 @@ function createControlsRouter(deps = {}) {
         }
     });
 
-    router.get('/api/cash-close', authMiddleware, async (req, res) => {
+    router.get('/api/cash-close', authMiddleware, requirePermission('cash_close'), async (req, res) => {
         try {
             const { data, error } = await db
                 .from('cash_closes')
@@ -510,7 +535,7 @@ function createControlsRouter(deps = {}) {
         }
     });
 
-    router.post('/api/cash-close', authMiddleware, async (req, res) => {
+    router.post('/api/cash-close', authMiddleware, requirePermission('cash_close'), async (req, res) => {
         try {
             const userId = req.user.id;
             const countedCash = round2(Number(req.body.counted_cash));
@@ -533,7 +558,7 @@ function createControlsRouter(deps = {}) {
                 other_total: preview.other_total,
                 refund_cash_total: preview.cash_refunds,
                 notes,
-                closed_by: req.user.email || userId
+                closed_by: getActorLabel(req)
             };
 
             const { data, error } = await db.from('cash_closes').insert(row).select().single();
@@ -560,6 +585,87 @@ function createControlsRouter(deps = {}) {
             res.status(201).json(data);
         } catch (error) {
             console.error('Cash close submit error:', error);
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    // ─── DAILY EXPENSES ──────────────────────────────────────────
+    router.get('/api/expenses', authMiddleware, async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 60));
+            let query = db
+                .from('expenses')
+                .select('*')
+                .eq('user_id', userId)
+                .order('expense_date', { ascending: false })
+                .order('created_at', { ascending: false })
+                .limit(limit);
+            if (req.query.date && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date))) {
+                query = query.eq('expense_date', String(req.query.date));
+            }
+            const { data, error } = await query;
+            if (error) {
+                if (/relation|does not exist|schema cache/i.test(error.message || '')) return res.json([]);
+                throw error;
+            }
+            res.json(data || []);
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    router.post('/api/expenses', authMiddleware, requirePermission('record_payments'), async (req, res) => {
+        try {
+            const userId = req.user.id;
+            const amount = round2(Number(req.body && req.body.amount));
+            if (!isFinite(amount) || amount <= 0) {
+                return res.status(400).json({ error: 'Enter a valid expense amount greater than 0.' });
+            }
+            const biz = await getBusinessSettings(userId, db);
+            const expenseDate = /^\d{4}-\d{2}-\d{2}$/.test(String((req.body && req.body.expense_date) || ''))
+                ? String(req.body.expense_date)
+                : localDateYmd(biz.utc_offset_minutes);
+            const category = String((req.body && req.body.category) || 'Supplies').trim().slice(0, 50) || 'Supplies';
+            const rawMethod = String((req.body && req.body.method) || 'Cash').trim().toLowerCase();
+            const method = rawMethod === 'transfer' ? 'Transfer' : (rawMethod === 'pos' ? 'POS' : 'Cash');
+            const note = String((req.body && req.body.note) || '').trim().slice(0, 240) || null;
+
+            const row = {
+                user_id: userId,
+                expense_date: expenseDate,
+                category,
+                amount,
+                method,
+                note,
+                recorded_by: getActorLabel(req)
+            };
+            const { data, error } = await db.from('expenses').insert(row).select().single();
+            if (error) {
+                const missing = /relation|does not exist|schema cache/i.test(error.message || '');
+                return res.status(missing ? 503 : 500).json({
+                    error: missing
+                        ? 'Expenses table is not set up yet. Run migrations_photos_expenses.sql in Supabase.'
+                        : error.message,
+                    code: missing ? 'MIGRATION_REQUIRED' : undefined
+                });
+            }
+            res.status(201).json(data);
+        } catch (error) {
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    router.delete('/api/expenses/:id', authMiddleware, requirePermission('manage_settings'), async (req, res) => {
+        try {
+            const { error } = await db
+                .from('expenses')
+                .delete()
+                .eq('id', req.params.id)
+                .eq('user_id', req.user.id);
+            if (error) throw error;
+            res.json({ success: true });
+        } catch (error) {
             res.status(500).json({ error: error.message });
         }
     });

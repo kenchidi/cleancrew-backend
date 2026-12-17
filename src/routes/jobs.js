@@ -15,8 +15,10 @@ const {
     computePricing,
     computeDueAt,
     insertJobWithOrderNumber,
-    sanitizeOrderItems
+    sanitizeOrderItems,
+    lookupAutoListPrice
 } = require('../services/pricing');
+const { upsertVehicleFromJob } = require('../services/vehicles');
 const {
     getCreditBalance,
     addCredits,
@@ -29,6 +31,7 @@ const {
     requireOwnerPinForAction,
     recordAuditLog
 } = require('../services/audit');
+const { getActorLabel } = require('../services/staffAuth');
 
 function effectiveDiscountPct(pricing) {
     if (!pricing || !pricing.discount_amount) return 0;
@@ -41,6 +44,14 @@ function findBelowListItems(items) {
     return (Array.isArray(items) ? items : []).filter((it) =>
         it && it.list_price != null && Number(it.list_price) > 0 && Number(it.price) < Number(it.list_price)
     );
+}
+
+function sanitizePhotoList(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+        .map((v) => String(v || '').trim())
+        .filter((s) => (s.startsWith('data:image/') || s.startsWith('https://') || s.startsWith('http://')) && s.length <= 280000)
+        .slice(0, 4);
 }
 
 function createJobsRouter(deps = {}) {
@@ -176,7 +187,7 @@ function createJobsRouter(deps = {}) {
                 },
                 afterData: { status: 'void', voided_at: nowIso, void_reason: reason },
                 pinApproved,
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             res.json({ success: true, voided: true, job: data });
@@ -304,7 +315,9 @@ function createJobsRouter(deps = {}) {
                 other_cost: req.body.other_cost != null ? Number(req.body.other_cost) : undefined,
                 location_id: req.body.location_id || null,
                 location: (req.body.location || '').toString().trim() || null,
-                pickup_code: pickupCode
+                pickup_code: pickupCode,
+                before_photos: req.body.before_photos ? sanitizePhotoList(req.body.before_photos) : undefined,
+                after_photos: req.body.after_photos ? sanitizePhotoList(req.body.after_photos) : undefined
             };
 
             if (mode === 'laundry' && precomputedPricing) {
@@ -378,7 +391,7 @@ function createJobsRouter(deps = {}) {
                         reason: `Discount ${discPct.toFixed(1)}% above ${bizSettings.controls.max_discount_pct}% limit`,
                         afterData: { pricing: precomputedPricing, order_number: data.order_number || null },
                         pinApproved: discountPinApproved,
-                        actorLabel: req.user.email || userId
+                        actorLabel: getActorLabel(req)
                     }, db);
                 }
                 const belowList = findBelowListItems(cleanItems);
@@ -391,7 +404,49 @@ function createJobsRouter(deps = {}) {
                         reason: `${belowList.length} item(s) priced below price list`,
                         afterData: { items: belowList, order_number: data.order_number || null },
                         pinApproved: false,
-                        actorLabel: req.user.email || userId
+                        actorLabel: getActorLabel(req)
+                    }, db);
+                }
+            }
+
+            if (mode === 'auto' && data) {
+                try {
+                    await upsertVehicleFromJob(
+                        userId,
+                        {
+                            vehicle_plate: req.body.vehicle_plate,
+                            vehicle_type: req.body.vehicle_type,
+                            vehicle_make: req.body.vehicle_make,
+                            vehicle_colour: req.body.vehicle_colour,
+                            client: data.client || req.body.client,
+                            phone: data.phone || req.body.phone
+                        },
+                        db
+                    );
+                } catch (vehErr) {
+                    console.warn('Auto vehicle save skipped:', vehErr.message || vehErr);
+                }
+                const autoCheck = lookupAutoListPrice(
+                    bizSettings && bizSettings.auto_price_list,
+                    data.service || req.body.service,
+                    req.body.vehicle_type
+                );
+                if (autoCheck.matched && autoCheck.list_price > 0 && Number(data.amount) < autoCheck.list_price) {
+                    await recordAuditLog({
+                        userId,
+                        entityType: 'job',
+                        entityId: data.id,
+                        action: 'below_list_price',
+                        reason: `${autoCheck.service_name} (${autoCheck.size_key}) priced below list (₦${data.amount} vs ₦${autoCheck.list_price})`,
+                        afterData: {
+                            service: autoCheck.service_name,
+                            size_key: autoCheck.size_key,
+                            charged: Number(data.amount),
+                            list_price: autoCheck.list_price,
+                            order_number: data.order_number || null
+                        },
+                        pinApproved: false,
+                        actorLabel: getActorLabel(req)
                     }, db);
                 }
             }
@@ -446,12 +501,15 @@ function createJobsRouter(deps = {}) {
             const allowed = [
                 'status', 'client', 'service', 'amount', 'date', 'notes', 'mode',
                 'service_type', 'items', 'rooms', 'property_size', 'phone', 'address',
-                'staff_cost', 'materials_cost', 'other_cost', 'location_id', 'location'
+                'staff_cost', 'materials_cost', 'other_cost', 'location_id', 'location',
+                'collected_at', 'collection_override', 'before_photos', 'after_photos'
             ];
             const patch = {};
             allowed.forEach((key) => {
                 if (req.body[key] !== undefined) patch[key] = req.body[key];
             });
+            if (patch.before_photos !== undefined) patch.before_photos = sanitizePhotoList(patch.before_photos);
+            if (patch.after_photos !== undefined) patch.after_photos = sanitizePhotoList(patch.after_photos);
             if (patch.phone !== undefined) patch.phone = cleanPhoneValue(patch.phone);
             if (patch.location_id === '' || patch.location_id === undefined) delete patch.location_id;
             if (req.body.location_id === '' || req.body.location_id === null) patch.location_id = null;
@@ -573,7 +631,7 @@ function createJobsRouter(deps = {}) {
                 jobId,
                 userId,
                 patch,
-                ['collected_at', 'collection_override'],
+                ['collected_at', 'collection_override', 'before_photos', 'after_photos'],
                 db
             );
             if (error) throw error;
@@ -597,7 +655,7 @@ function createJobsRouter(deps = {}) {
                     beforeData: { amount: prev.amount, pricing: prev.pricing || null },
                     afterData: { amount: data.amount, pricing: data.pricing || null },
                     pinApproved: discountPinApproved,
-                    actorLabel: req.user.email || userId
+                    actorLabel: getActorLabel(req)
                 }, db);
             }
             if (patch.pricing && effectiveDiscountPct(patch.pricing) > biz.controls.max_discount_pct) {
@@ -610,7 +668,7 @@ function createJobsRouter(deps = {}) {
                     beforeData: { pricing: prev.pricing || null },
                     afterData: { pricing: patch.pricing },
                     pinApproved: discountPinApproved,
-                    actorLabel: req.user.email || userId
+                    actorLabel: getActorLabel(req)
                 }, db);
             }
             if (patch.items) {
@@ -623,7 +681,7 @@ function createJobsRouter(deps = {}) {
                         action: 'below_list_price',
                         reason: `${belowList.length} item(s) priced below price list`,
                         afterData: { items: belowList },
-                        actorLabel: req.user.email || userId
+                        actorLabel: getActorLabel(req)
                     }, db);
                 }
             }
@@ -637,7 +695,7 @@ function createJobsRouter(deps = {}) {
                     beforeData: { status: prev.status },
                     afterData: { status: patch.status },
                     pinApproved: collectionOverride,
-                    actorLabel: req.user.email || userId
+                    actorLabel: getActorLabel(req)
                 }, db);
             }
 
@@ -707,7 +765,7 @@ function createJobsRouter(deps = {}) {
                 beforeData: { status: prev.status },
                 afterData: { status: 'collected', collected_at: nowIso },
                 pinApproved: usedOverride,
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             res.json(data);

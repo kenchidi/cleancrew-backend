@@ -5296,3 +5296,14 @@ html[data-theme="dark"] #websiteBookingsBox p {
 .audit-row{padding:8px 0;border-top:1px solid var(--border);font-size:12px;display:flex;flex-direction:column;gap:2px}
 .audit-row:first-child{border-top:0}
 .pickup-chip{display:inline-block;padding:2px 8px;border-radius:99px;background:#E0F2FE;color:#0369A1;font-size:11px;font-weight:800;letter-spacing:.04em}
+/* Mode-specific UI scoping */
+body:not(.mode-cleaning) .only-cleaning{display:none !important}
+body:not(.mode-laundry) .only-laundry{display:none !important}
+body:not(.mode-auto) .only-auto{display:none !important}
+/* Job & inventory photo thumbnails */
+.photo-upload-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border:1.5px dashed var(--border);border-radius:12px;background:var(--surface)}
+.photo-thumb-grid{display:flex;flex-wrap:wrap;gap:8px}
+.photo-thumb-wrap{position:relative;width:68px;height:68px;border-radius:10px;overflow:hidden;border:1px solid var(--border);background:var(--white)}
+.photo-thumb-wrap img{width:100%;height:100%;object-fit:cover;display:block;cursor:pointer}
+.photo-thumb-remove{position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,23,42,.78);color:#fff;font-size:12px;line-height:20px;text-align:center;cursor:pointer;padding:0}
+.inv-thumb{width:44px;height:44px;border-radius:10px;object-fit:cover;border:1px solid var(--border);flex-shrink:0;cursor:pointer}

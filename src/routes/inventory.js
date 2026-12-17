@@ -6,6 +6,17 @@ const { authenticate } = require('../middleware/authenticate');
 const { insertWithSchemaFallback, updateWithSchemaFallback } = require('../services/dbHelpers');
 const { checkPlanLimit } = require('../services/credits');
 
+function sanitizePhotoUrl(val) {
+    if (val === null) return null;
+    if (val === undefined) return undefined;
+    const s = String(val || '').trim();
+    if (!s) return null;
+    if ((s.startsWith('data:image/') || s.startsWith('https://') || s.startsWith('http://')) && s.length <= 280000) {
+        return s;
+    }
+    return undefined;
+}
+
 function createInventoryRouter(deps = {}) {
     const router = express.Router();
     const db = deps.db || supabase;
@@ -47,6 +58,7 @@ function createInventoryRouter(deps = {}) {
                 unit: req.body.unit,
                 notes: req.body.notes,
                 location_id: req.body.location_id || null,
+                photo_url: sanitizePhotoUrl(req.body.photo_url),
                 user_id: req.user.id
             };
             Object.keys(item).forEach((k) => {
@@ -56,7 +68,7 @@ function createInventoryRouter(deps = {}) {
             const { data, error } = await insertWithSchemaFallback(
                 'inventory',
                 item,
-                ['location_id', 'unit', 'notes', 'min_stock', 'category', 'mode'],
+                ['location_id', 'unit', 'notes', 'min_stock', 'category', 'mode', 'photo_url'],
                 db
             );
             if (error) throw error;
@@ -76,7 +88,8 @@ function createInventoryRouter(deps = {}) {
                 min_stock: req.body.min_stock,
                 unit: req.body.unit,
                 notes: req.body.notes,
-                location_id: req.body.location_id
+                location_id: req.body.location_id,
+                photo_url: sanitizePhotoUrl(req.body.photo_url)
             };
             Object.keys(updates).forEach((k) => {
                 if (updates[k] === undefined) delete updates[k];
@@ -87,7 +100,7 @@ function createInventoryRouter(deps = {}) {
                 req.params.id,
                 req.user.id,
                 updates,
-                ['location_id', 'unit', 'notes', 'min_stock', 'category', 'mode'],
+                ['location_id', 'unit', 'notes', 'min_stock', 'category', 'mode', 'photo_url'],
                 db
             );
             if (error) throw error;

@@ -6,6 +6,8 @@ const { supabase, supabaseAuth } = require('../config/supabase');
 const { authenticate } = require('../middleware/authenticate');
 const { createRateLimiter } = require('../middleware/rateLimit');
 const { ensureCreditWallet, getUserPlan } = require('../services/credits');
+const { getBusinessSettings } = require('../services/pricing');
+const { defaultShopCode, getPermissionsForRole } = require('../services/staffAuth');
 
 function createAuthRouter(deps = {}) {
     const router = express.Router();
@@ -111,6 +113,23 @@ function createAuthRouter(deps = {}) {
                 console.error('Credit wallet on login (non-fatal):', walletErr.message || walletErr);
             }
 
+            try {
+                const { settings: curBiz } = await getBusinessSettings(authData.user.id, db);
+                const nextCode = curBiz.shop_code || defaultShopCode(authData.user.id);
+                if (!curBiz.shop_code || !curBiz.owner_email) {
+                    await db
+                        .from('business_settings')
+                        .upsert(
+                            {
+                                user_id: authData.user.id,
+                                settings: { ...curBiz, shop_code: nextCode, owner_email: String(authData.user.email || '').toLowerCase() },
+                                updated_at: new Date().toISOString()
+                            },
+                            { onConflict: 'user_id' }
+                        );
+                }
+            } catch (_) {}
+
             res.json({
                 token: authData.session.access_token,
                 refresh_token: authData.session.refresh_token,
@@ -199,12 +218,38 @@ function createAuthRouter(deps = {}) {
     router.get('/api/user', authMiddleware, async (req, res) => {
         try {
             const plan = await getUserPlan(req.user.id, db);
+            let shopCode = defaultShopCode(req.user.id);
+            try {
+                const { settings: curBiz } = await getBusinessSettings(req.user.id, db);
+                if (curBiz && curBiz.shop_code) {
+                    shopCode = curBiz.shop_code;
+                } else if (!req.actor || !req.actor.isStaff) {
+                    await db
+                        .from('business_settings')
+                        .upsert(
+                            {
+                                user_id: req.user.id,
+                                settings: { ...curBiz, shop_code: shopCode, owner_email: String(req.user.email || '').toLowerCase() },
+                                updated_at: new Date().toISOString()
+                            },
+                            { onConflict: 'user_id' }
+                        );
+                }
+            } catch (_) {}
             res.json({
                 id: req.user.id,
                 email: req.user.email,
                 name: req.user.user_metadata?.name || '',
                 email_confirmed: !!req.user.email_confirmed_at,
-                plan
+                plan,
+                shop_code: shopCode,
+                actor: req.actor || {
+                    isStaff: false,
+                    staffId: null,
+                    staffName: (req.user.user_metadata && req.user.user_metadata.name) || req.user.email || 'Owner',
+                    accessRole: 'owner',
+                    permissions: getPermissionsForRole('owner')
+                }
             });
         } catch (error) {
             console.error('Get user error:', error);

@@ -6,6 +6,7 @@ const { authenticate } = require('../middleware/authenticate');
 const { cleanPhoneValue } = require('../services/dbHelpers');
 const { checkPlanLimit } = require('../services/credits');
 const { findClientByPhone } = require('../services/clients');
+const { searchVehicles } = require('../services/vehicles');
 
 function createClientsRouter(deps = {}) {
     const router = express.Router();
@@ -163,6 +164,16 @@ function createClientsRouter(deps = {}) {
             res.json({ success: true });
         } catch (error) {
             console.error('Error deleting client:', error);
+            res.status(500).json({ error: error.message });
+        }
+    });
+
+    router.get('/api/vehicles', authMiddleware, async (req, res) => {
+        try {
+            const vehicles = await searchVehicles(req.user.id, req.query.q || '', db);
+            res.json({ vehicles });
+        } catch (error) {
+            console.error('Error searching vehicles:', error);
             res.status(500).json({ error: error.message });
         }
     });

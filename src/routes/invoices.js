@@ -13,6 +13,7 @@ const {
 } = require('../services/pricing');
 const { generateInvoicePdfBuffer } = require('../services/pdf');
 const { requireOwnerPinForAction, recordAuditLog } = require('../services/audit');
+const { requirePermission, getActorLabel } = require('../services/staffAuth');
 
 function createInvoicesRouter(deps = {}) {
     const router = express.Router();
@@ -370,7 +371,7 @@ function createInvoicesRouter(deps = {}) {
                     amount_paid: data.amount_paid,
                     status: data.status
                 },
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             try {
@@ -459,7 +460,7 @@ function createInvoicesRouter(deps = {}) {
                 },
                 afterData: { status: 'void', voided_at: nowIso, void_reason: reason },
                 pinApproved,
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             res.json({ success: true, voided: true, invoice: data });
@@ -796,7 +797,7 @@ function createInvoicesRouter(deps = {}) {
                 reference,
                 note,
                 paid_at: new Date().toISOString(),
-                recorded_by: req.user.email || userId
+                recorded_by: getActorLabel(req)
             };
             const inserted = await db.from('payments').insert(entry).select().single();
             const ledgerMissing = inserted.error && /relation|does not exist|schema cache/i.test(inserted.error.message || '');
@@ -852,7 +853,7 @@ function createInvoicesRouter(deps = {}) {
                 beforeData: { amount_paid: invoice.amount_paid, amount_due: invoice.amount_due, status: invoice.status },
                 afterData: { amount_paid: updated.amount_paid, amount_due: updated.amount_due, status: updated.status, method },
                 pinApproved,
-                actorLabel: req.user.email || userId
+                actorLabel: getActorLabel(req)
             }, db);
 
             res.status(201).json({

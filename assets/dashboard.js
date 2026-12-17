@@ -694,7 +694,19 @@
                 }
                 const data = await res.json();
                 if (res.ok) {
-                    document.getElementById('userEmail').textContent = data.email || 'User';
+                    window.currentActor = data.actor || { isStaff: false, accessRole: 'owner', permissions: [] };
+                    window.currentShopCode = data.shop_code || '';
+                    var scEl = document.getElementById('staffShopCode');
+                    if (scEl && window.currentShopCode) scEl.textContent = window.currentShopCode;
+                    var uEl = document.getElementById('userEmail');
+                    if (uEl) {
+                        if (window.currentActor && window.currentActor.isStaff) {
+                            uEl.textContent = (window.currentActor.staffName || 'Staff') + ' (' + (window.currentActor.accessRole || 'staff') + ')';
+                        } else {
+                            uEl.textContent = data.email || 'User';
+                        }
+                    }
+                    applyActorPermissions(window.currentActor);
                     if (data.plan) {
                         currentUserPlan = data.plan;
                         applyFeatureRestrictions(data.plan);
@@ -710,6 +722,133 @@
             localStorage.removeItem('cleancrew_token');
             localStorage.removeItem('cleancrew_user');
             window.location.href = 'index.html';
+        }
+
+        function actorHasPerm(perm) {
+            var a = window.currentActor;
+            if (!a || !a.isStaff) return true;
+            return Array.isArray(a.permissions) && a.permissions.indexOf(perm) !== -1;
+        }
+
+        function applyActorPermissions(actor) {
+            var isStaff = !!(actor && actor.isStaff);
+            var staffBtn = document.querySelector('[data-tab="staff"]');
+            if (staffBtn) staffBtn.style.display = actorHasPerm('manage_staff') ? '' : 'none';
+            var settingsBtn = document.querySelector('[data-tab="settings"]');
+            if (settingsBtn) settingsBtn.style.display = actorHasPerm('manage_settings') ? '' : 'none';
+            var exBtn = document.querySelector('[onclick*="openExceptionsModal"]');
+            if (exBtn) exBtn.style.display = actorHasPerm('view_exceptions') ? '' : 'none';
+            var auBtn = document.querySelector('[onclick*="openAuditLogModal"]');
+            if (auBtn) auBtn.style.display = actorHasPerm('view_audit_logs') ? '' : 'none';
+            if (isStaff && !actorHasPerm('view_revenue')) {
+                var revLockBtn = document.getElementById('revLockBtn');
+                if (revLockBtn) revLockBtn.style.display = 'none';
+            }
+        }
+
+        function copyShopCode() {
+            var code = window.currentShopCode || (document.getElementById('staffShopCode') || {}).textContent || '';
+            if (!code || code === '—') return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(code).then(function() { showToast('Shop code copied: ' + code, 'success'); });
+            } else {
+                showToast('Shop code: ' + code, 'success');
+            }
+        }
+
+        function openStaffSwitchModal() {
+            var existing = document.getElementById('staffSwitchOverlay');
+            if (existing) existing.remove();
+            var eligible = (staffListCache || []).filter(function(s) { return s.login_enabled && s.has_pin; });
+            var ov = document.createElement('div');
+            ov.id = 'staffSwitchOverlay';
+            ov.className = 'modal-overlay active';
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:420px;">' +
+                '<div class="modal-header"><h3>🔄 Switch to Staff Account</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'staffSwitchOverlay\').remove()">×</button></div>' +
+                '<div style="padding:16px 20px;">' +
+                (eligible.length
+                    ? '<div class="form-group"><label>Staff Member</label><select id="swStaffId">' +
+                      eligible.map(function(s) {
+                          return '<option value="' + escJsAttr(s.id) + '">' + opsEsc(s.name) + ' (' + opsEsc(s.access_role || 'attendant') + ')</option>';
+                      }).join('') + '</select></div>' +
+                      '<div class="form-group"><label>Staff PIN</label><input type="password" id="swStaffPin" inputmode="numeric" maxlength="6" placeholder="4-6 digit PIN" /></div>' +
+                      '<p style="font-size:12px;color:var(--slate);margin:0 0 12px;">Switching locks Owner-only tabs (Staff, Settings, Billing, Revenue). To return to Owner, log out and sign back in.</p>' +
+                      '<button type="button" class="btn btn-primary" style="width:100%;" onclick="submitStaffSwitch()">Switch Session</button>'
+                    : '<p style="color:var(--slate);font-size:13px;margin:0;">No staff members have a login PIN set yet. Edit a staff member and set a 4–6 digit PIN first.</p>'
+                ) +
+                '</div></div>';
+            document.body.appendChild(ov);
+        }
+
+        function submitStaffSwitch() {
+            var sid = (document.getElementById('swStaffId') || {}).value;
+            var pin = String((document.getElementById('swStaffPin') || {}).value || '').trim();
+            if (!sid || !pin) { showToast('Select staff and enter PIN', 'error'); return; }
+            fetch(API_URL + '/staff/switch', {
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify({ staff_id: sid, pin: pin })
+            }).then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+            .then(function(res) {
+                if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not switch');
+                localStorage.setItem('cleancrew_token', res.d.token);
+                localStorage.setItem('cleancrew_user', JSON.stringify(res.d.user || {}));
+                showToast('Switched to ' + (res.d.actor && res.d.actor.staffName), 'success');
+                setTimeout(function() { window.location.reload(); }, 500);
+            }).catch(function(err) {
+                showToast(err.message || 'Incorrect PIN', 'error');
+            });
+        }
+
+        function openEditStaffAccess(staffId) {
+            var s = (staffListCache || []).find(function(x) { return String(x.id) === String(staffId); });
+            if (!s) return;
+            var existing = document.getElementById('staffAccessOverlay');
+            if (existing) existing.remove();
+            var ov = document.createElement('div');
+            ov.id = 'staffAccessOverlay';
+            ov.className = 'modal-overlay active';
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:420px;">' +
+                '<div class="modal-header"><h3>🔐 Staff Login &amp; Role — ' + opsEsc(s.name) + '</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'staffAccessOverlay\').remove()">×</button></div>' +
+                '<div style="padding:16px 20px;">' +
+                '<div class="form-group"><label>Access Level</label><select id="esAccessRole">' +
+                '<option value="attendant"' + (s.access_role === 'attendant' ? ' selected' : '') + '>Attendant / Cashier (Jobs, Payments, Cash Close)</option>' +
+                '<option value="manager"' + (s.access_role === 'manager' ? ' selected' : '') + '>Manager (+ Revenue, Exceptions, Audit Log)</option>' +
+                '<option value="cleaner"' + (s.access_role === 'cleaner' ? ' selected' : '') + '>Cleaner / Washer (Jobs &amp; Status only)</option>' +
+                '</select></div>' +
+                '<div class="form-group"><label>' + (s.has_pin ? 'New PIN (leave blank to keep current)' : 'Set Login PIN (4–6 digits)') + '</label>' +
+                '<input type="password" id="esPin" inputmode="numeric" maxlength="6" placeholder="4-6 digits" /></div>' +
+                '<label style="display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0 14px;cursor:pointer;">' +
+                '<input type="checkbox" id="esEnabled"' + (s.login_enabled ? ' checked' : '') + ' /> Enable staff login</label>' +
+                '<button type="button" class="btn btn-primary" style="width:100%;" onclick="saveStaffAccess(\'' + escJsAttr(s.id) + '\')">Save Access</button>' +
+                '</div></div>';
+            document.body.appendChild(ov);
+        }
+
+        function saveStaffAccess(staffId) {
+            var access_role = (document.getElementById('esAccessRole') || {}).value || 'attendant';
+            var pin = String((document.getElementById('esPin') || {}).value || '').trim();
+            var login_enabled = !!(document.getElementById('esEnabled') || {}).checked;
+            var payload = { access_role: access_role, login_enabled: login_enabled };
+            if (pin) payload.pin = pin;
+            fetch(API_URL + '/staff/' + encodeURIComponent(staffId), {
+                method: 'PUT',
+                headers: getHeaders(),
+                body: JSON.stringify(payload)
+            }).then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+            .then(function(res) {
+                if (!res.ok) throw new Error((res.d && res.d.error) || 'Failed to update access');
+                var ov = document.getElementById('staffAccessOverlay');
+                if (ov) ov.remove();
+                showToast('Staff access updated', 'success');
+                renderStaff();
+            }).catch(function(err) {
+                showToast(err.message || 'Could not update access', 'error');
+            });
         }
 
         // ─── ──────────────────────────────────────────────────────
@@ -825,6 +964,7 @@
                 if (id === 'billing' && typeof loadPlanUsage === 'function') loadPlanUsage();
                 if (id === 'orders' && typeof loadOrderSettingsForm === 'function') loadOrderSettingsForm();
                 if (id === 'prices' && typeof loadPriceListForm === 'function') loadPriceListForm();
+                if (id === 'prices' && typeof loadAutoPriceListForm === 'function') loadAutoPriceListForm();
                 if (typeof bindSettingsDirtyTracking === 'function') bindSettingsDirtyTracking();
             } catch (eSw) {}
             id = id || 'business';
@@ -3112,11 +3252,14 @@ async function shareInvoiceWhatsApp(id) {
                         var qty = Number(it.quantity || 0);
                         var min = Number(it.min_stock || 0);
                         var low = qty <= min;
+                        var thumb = it.photo_url
+                            ? '<img class="inv-thumb" src="' + opsEsc(it.photo_url) + '" alt="' + opsEsc(it.name || 'Item') + '" onclick="openPhotoLightbox(\'' + escJsAttr(it.photo_url) + '\')" />'
+                            : '';
                         return '<tr data-id="' + it.id + '">' +
                             '<td>' + (i + 1) + '</td>' +
-                            '<td><strong>' + (it.name || 'Item') + '</strong>' +
+                            '<td><div style="display:flex;align-items:center;gap:10px;">' + thumb + '<div><strong>' + (it.name || 'Item') + '</strong>' +
                             (low ? ' <span style="color:var(--red);font-size:11px;">Low stock</span>' : '') +
-                            '</td>' +
+                            '</div></div></td>' +
                             '<td>' + (it.category || '—') + '</td>' +
                             '<td>' + qty + '</td>' +
                             '<td>' + min + '</td>' +
@@ -4251,6 +4394,20 @@ async function shareInvoiceWhatsApp(id) {
                 var voidNoteHtml = (String(j.status || '').toLowerCase() === 'void' && j.void_reason)
                     ? '<div class="full"><div class="job-detail-label">Void reason</div><div class="job-notes-box">' + opsEsc(j.void_reason) + '</div></div>'
                     : '';
+                var beforePhotos = Array.isArray(j.before_photos) ? j.before_photos : [];
+                var afterPhotos = Array.isArray(j.after_photos) ? j.after_photos : [];
+                var photosHtml = '';
+                if (beforePhotos.length || afterPhotos.length) {
+                    var mkStrip = function(label, arr) {
+                        if (!arr.length) return '';
+                        return '<div style="margin-bottom:8px;"><div class="job-detail-label" style="margin-bottom:4px;">' + label + '</div>' +
+                            '<div class="photo-thumb-grid">' +
+                            arr.map(function(src) {
+                                return '<div class="photo-thumb-wrap"><img src="' + opsEsc(src) + '" alt="' + opsEsc(label) + '" onclick="openPhotoLightbox(\'' + escJsAttr(src) + '\')" /></div>';
+                            }).join('') + '</div></div>';
+                    };
+                    photosHtml = '<div class="full">' + mkStrip('Before photos', beforePhotos) + mkStrip('After photos', afterPhotos) + '</div>';
+                }
                 body.innerHTML =
                     '<div class="job-detail-grid">' +
                     '<div><div class="job-detail-label">Client</div><div class="job-detail-value">' + (j.client || '—') + '</div></div>' +
@@ -4261,6 +4418,7 @@ async function shareInvoiceWhatsApp(id) {
                     '<div><div class="job-detail-label">Amount</div><div class="job-detail-value">' + formatMoneyExact(j.amount) + '</div></div>' +
                     paySummaryHtml + pickupBadge + jobPricingDetailHtml(j) +
                     (extra ? '<div class="full"><div class="job-detail-label">' + (mode === 'laundry' ? 'Items' : 'Property') + '</div><div class="job-detail-value">' + extra + '</div></div>' : '') +
+                    photosHtml +
                     voidNoteHtml +
                     '<div class="full"><div class="job-detail-label">Notes</div>' +
                     '<div class="job-notes-box' + (hasNotes ? '' : ' empty') + '">' + notesText.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div></div>' +
@@ -4727,7 +4885,7 @@ async function shareInvoiceWhatsApp(id) {
                     staffListCache = staff;
                     var tbody = document.getElementById('staffTable');
                     if (!staff.length) {
-                        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--slate);">No staff members yet. Add your team, then assign them on jobs.</td></tr>';
+                        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--slate);">No staff members yet. Add your team, then assign them on jobs.</td></tr>';
                         return;
                     }
                     tbody.innerHTML = staff.map(function(s, i) {
@@ -4737,14 +4895,21 @@ async function shareInvoiceWhatsApp(id) {
                                 ? staffAssignmentCounts[s.id]
                                 : (staffAssignmentCounts[String(s.id)] != null ? staffAssignmentCounts[String(s.id)] : 0);
                         }
+                        var roleBadge = '<span class="status-badge" style="background:var(--blue-light);color:var(--blue);font-size:11px;">' + opsEsc(s.access_role || 'attendant') + '</span>';
+                        var loginBadge = (s.login_enabled && s.has_pin)
+                            ? '<span class="status-badge" style="background:#DCFCE7;color:#15803D;font-size:11px;">PIN active</span>'
+                            : '<span style="font-size:11px;color:var(--slate);">Directory only</span>';
                         return '<tr>' +
                             '<td>' + (i + 1) + '</td>' +
                             '<td><strong>' + (s.name || '') + '</strong></td>' +
                             '<td>' + (s.phone || 'N/A') + '</td>' +
                             '<td>' + (s.role || 'Cleaner') + '</td>' +
+                            '<td>' + roleBadge + '</td>' +
+                            '<td>' + loginBadge + '</td>' +
                             '<td><button type="button" class="btn btn-outline btn-sm" title="View assigned jobs" onclick="openStaffJobs(\'' + escJsAttr(s.id) + '\', \'' + escJsAttr(s.name || '') + '\')">' + count + '</button></td>' +
                             '<td><div class="job-actions" onclick="event.stopPropagation()">' +
                             '<div class="job-actions-primary">' +
+                            '<button type="button" class="btn btn-outline btn-sm" onclick="openEditStaffAccess(\'' + escJsAttr(s.id) + '\')">PIN / Role</button>' +
                             '<button type="button" class="btn btn-whatsapp btn-sm" onclick="sendSingleWhatsApp(\'' + escJsAttr(s.name) + '\', \'' + escJsAttr(s.phone || '') + '\')">WhatsApp</button>' +
                             '<details class="job-more">' +
                             '<summary title="More actions" onclick="event.stopPropagation()">···</summary>' +
@@ -6459,6 +6624,157 @@ function orderNumberPrefix(settings, code, when) {
                 .catch(function() { laundryPriceMap = {}; return []; });
         }
 
+        function attachPlateAutocomplete() {
+            var plateEl = document.getElementById('jPlate');
+            if (!plateEl) return;
+            var wrap = plateEl.parentElement;
+            if (!wrap) return;
+            wrap.classList.add('client-ac-wrap');
+            var oldList = wrap.querySelector('.client-ac-list');
+            if (oldList) oldList.remove();
+
+            var listEl = document.createElement('div');
+            listEl.className = 'client-ac-list';
+            listEl.setAttribute('role', 'listbox');
+            wrap.appendChild(listEl);
+
+            var cachedVehicles = [];
+            var fetchTimer = null;
+
+            function closeList() {
+                listEl.classList.remove('open');
+                listEl.innerHTML = '';
+            }
+
+            function selectVehicle(v) {
+                plateEl.value = v.plate || '';
+                var tEl = document.getElementById('jVehicleType');
+                if (tEl && v.vehicle_type) tEl.value = v.vehicle_type;
+                var mEl = document.getElementById('jVehicleMake');
+                if (mEl && v.vehicle_make) mEl.value = v.vehicle_make;
+                var cEl = document.getElementById('jVehicleColour');
+                if (cEl && v.vehicle_colour) cEl.value = v.vehicle_colour;
+                var nEl = document.getElementById('jClient');
+                if (nEl && v.client_name) nEl.value = v.client_name;
+                var pEl = document.getElementById('jPhone');
+                if (pEl && v.phone) pEl.value = v.phone;
+                closeList();
+                if (typeof applyAutoMatrixPrice === 'function') applyAutoMatrixPrice();
+            }
+
+            function renderMatches(items) {
+                var q = String(plateEl.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+                var list = Array.isArray(items) ? items : cachedVehicles;
+                var matches = !q ? list.slice(0, 6) : list.filter(function(v) {
+                    var pn = String(v.plate_norm || v.plate || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                    var mk = String(v.vehicle_make || '').toUpperCase();
+                    var cn = String(v.client_name || '').toUpperCase();
+                    return pn.indexOf(q) !== -1 || mk.indexOf(q) !== -1 || cn.indexOf(q) !== -1;
+                }).slice(0, 8);
+                if (!matches.length) { closeList(); return; }
+                listEl.innerHTML = '';
+                matches.forEach(function(v) {
+                    var btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'client-ac-item';
+                    var title = document.createElement('span');
+                    title.className = 'client-ac-name';
+                    title.textContent = (v.plate || 'Vehicle') + (v.vehicle_make ? ' · ' + v.vehicle_make : '') + (v.vehicle_type ? ' (' + v.vehicle_type + ')' : '');
+                    var meta = document.createElement('span');
+                    meta.className = 'client-ac-meta';
+                    var bits = [];
+                    if (v.vehicle_colour) bits.push(v.vehicle_colour);
+                    if (v.client_name) bits.push(v.client_name);
+                    if (v.phone) bits.push(v.phone);
+                    meta.textContent = bits.join(' · ') || 'Saved vehicle';
+                    btn.appendChild(title);
+                    btn.appendChild(meta);
+                    btn.addEventListener('mousedown', function(ev) {
+                        ev.preventDefault();
+                        selectVehicle(v);
+                    });
+                    listEl.appendChild(btn);
+                });
+                listEl.classList.add('open');
+            }
+
+            fetch(API_URL + '/vehicles', { headers: getHeaders() })
+                .then(function(r) { return r.ok ? r.json() : { vehicles: [] }; })
+                .then(function(d) { cachedVehicles = Array.isArray(d.vehicles) ? d.vehicles : []; })
+                .catch(function() {});
+
+            plateEl.addEventListener('input', function() {
+                plateEl.value = plateEl.value.toUpperCase();
+                renderMatches(cachedVehicles);
+                clearTimeout(fetchTimer);
+                var q = plateEl.value.trim();
+                fetchTimer = setTimeout(function() {
+                    fetch(API_URL + '/vehicles?q=' + encodeURIComponent(q), { headers: getHeaders() })
+                        .then(function(r) { return r.ok ? r.json() : { vehicles: [] }; })
+                        .then(function(d) {
+                            if (Array.isArray(d.vehicles) && d.vehicles.length) {
+                                renderMatches(d.vehicles);
+                            }
+                        }).catch(function() {});
+                }, 180);
+            });
+            plateEl.addEventListener('focus', function() {
+                if (cachedVehicles.length) renderMatches(cachedVehicles);
+            });
+            plateEl.addEventListener('blur', function() {
+                setTimeout(closeList, 160);
+            });
+        }
+
+        function applyAutoMatrixPrice() {
+            var svcEl = document.getElementById('jService');
+            var vtEl = document.getElementById('jVehicleType');
+            var amtEl = document.getElementById('jAmount');
+            var hintEl = document.getElementById('jAutoPriceHint');
+            if (!svcEl || !vtEl || !amtEl) return;
+            var res = lookupAutoPriceClient(svcEl.value, vtEl.value);
+            if (res.matched && res.price != null) {
+                amtEl.value = res.price;
+                if (hintEl) {
+                    hintEl.textContent = 'From Auto price matrix: ' + moneySymbol() + res.price.toLocaleString() + ' (' + vtEl.value + ')';
+                    hintEl.style.color = 'var(--blue)';
+                }
+            } else if (hintEl) {
+                hintEl.textContent = (autoPriceList.items && autoPriceList.items.length)
+                    ? 'No matrix price set for ' + svcEl.value + ' (' + vtEl.value + ') — enter amount'
+                    : 'Tip: Set Auto prices in Settings → Price list to auto-fill';
+                hintEl.style.color = 'var(--slate)';
+            }
+        }
+
+        function wireAutoJobPricing() {
+            var svcEl = document.getElementById('jService');
+            var vtEl = document.getElementById('jVehicleType');
+            var amtEl = document.getElementById('jAmount');
+            if (amtEl && !document.getElementById('jAutoPriceHint')) {
+                var hint = document.createElement('small');
+                hint.id = 'jAutoPriceHint';
+                hint.style.cssText = 'display:block;font-size:12px;margin-top:4px;color:var(--slate);';
+                amtEl.parentElement.appendChild(hint);
+            }
+            if (svcEl) svcEl.addEventListener('change', applyAutoMatrixPrice);
+            if (vtEl) vtEl.addEventListener('change', applyAutoMatrixPrice);
+
+            loadAutoPriceList().then(function() {
+                if (svcEl && Array.isArray(autoPriceList.items) && autoPriceList.items.length) {
+                    var prev = svcEl.value;
+                    var opts = autoPriceList.items.map(function(it) {
+                        return '<option>' + opsEsc(it.name) + '</option>';
+                    }).join('') + '<option>Custom Package</option>';
+                    svcEl.innerHTML = opts;
+                    if (prev && Array.from(svcEl.options).some(function(o) { return o.value === prev; })) {
+                        svcEl.value = prev;
+                    }
+                }
+                applyAutoMatrixPrice();
+            });
+        }
+
         function saveLaundryPrice(name, price) {
             return fetch(API_URL + '/laundry-pricing', {
                 method: 'POST',
@@ -6467,6 +6783,165 @@ function orderNumberPrefix(settings, code, when) {
             }).then(function(res) {
                 if (!res.ok) return parseApiError(res);
                 return res.json();
+            });
+        }
+
+        // ─── AUTO VEHICLE-SIZE PRICE MATRIX ──────────────────────────
+        var AUTO_VEHICLE_SIZES = [
+            { key: 'sedan', label: 'Sedan / Hatch' },
+            { key: 'suv', label: 'SUV / 4x4' },
+            { key: 'truck', label: 'Truck / Pickup' },
+            { key: 'van_bus', label: 'Van / Bus' },
+            { key: 'bike', label: 'Bike / Keke' }
+        ];
+        var autoPriceList = { items: [], starter: [], loaded: false };
+        var autoPlDraft = [];
+        var autoPlDirty = false;
+
+        function autoVehicleTypeToSizeKey(vType) {
+            var v = String(vType || '').trim().toLowerCase();
+            if (!v) return 'sedan';
+            if (v === 'suv' || v.indexOf('4x4') !== -1 || v.indexOf('jeep') !== -1) return 'suv';
+            if (v === 'truck' || v.indexOf('pickup') !== -1) return 'truck';
+            if (v === 'van' || v === 'bus' || v === 'van_bus' || v.indexOf('van') !== -1 || v.indexOf('bus') !== -1) return 'van_bus';
+            if (v === 'bike' || v.indexOf('keke') !== -1) return 'bike';
+            return 'sedan';
+        }
+
+        function loadAutoPriceList(force) {
+            if (autoPriceList.loaded && !force) return Promise.resolve(autoPriceList);
+            return fetch(API_URL + '/auto-price-list', { headers: getHeaders() })
+                .then(function(r) { return r.ok ? r.json() : { items: [], starter: [] }; })
+                .then(function(d) {
+                    autoPriceList = {
+                        items: Array.isArray(d.items) ? d.items : [],
+                        starter: Array.isArray(d.starter) ? d.starter : [],
+                        loaded: true
+                    };
+                    return autoPriceList;
+                })
+                .catch(function() { return autoPriceList; });
+        }
+
+        function lookupAutoPriceClient(serviceName, vehicleType) {
+            var target = String(serviceName || '').trim().toLowerCase();
+            var sizeKey = autoVehicleTypeToSizeKey(vehicleType);
+            if (!target || !Array.isArray(autoPriceList.items)) return { matched: false, price: null, sizeKey: sizeKey };
+            var row = autoPriceList.items.find(function(it) {
+                return String(it.name || '').trim().toLowerCase() === target;
+            });
+            if (!row || !row.prices || row.prices[sizeKey] == null) return { matched: false, price: null, sizeKey: sizeKey };
+            return { matched: true, price: Number(row.prices[sizeKey]), sizeKey: sizeKey };
+        }
+
+        function autoPlStatus() {
+            var el = document.getElementById('autoPlStatus');
+            if (!el) return;
+            el.textContent = autoPlDirty ? 'Unsaved changes' : (autoPlDraft.length ? autoPlDraft.length + ' service(s) configured' : '');
+            el.className = 'pl-status' + (autoPlDirty ? ' dirty' : '');
+        }
+
+        function loadAutoPriceListForm() {
+            return loadAutoPriceList(true).then(function() {
+                autoPlDraft = JSON.parse(JSON.stringify(autoPriceList.items || []));
+                autoPlDirty = false;
+                autoPlRender();
+            });
+        }
+
+        function autoPlRender() {
+            var box = document.getElementById('autoPlItems');
+            if (!box) return;
+            var q = String((document.getElementById('autoPlSearch') || {}).value || '').trim().toLowerCase();
+            if (!autoPlDraft.length) {
+                box.innerHTML = '<div class="qa-nudge">No Auto services set yet. Add a service or click "Load common packages" to start.</div>';
+                autoPlStatus();
+                return;
+            }
+            box.innerHTML = autoPlDraft.filter(function(it) {
+                return !q || String(it.name || '').toLowerCase().indexOf(q) !== -1;
+            }).map(function(it) {
+                var id = escJsAttr(it.id);
+                return '<div class="pl-card">' +
+                    '<div class="pl-head">' +
+                    '<input type="text" class="pl-name" value="' + opsEsc(it.name) + '" maxlength="60" placeholder="Service name (e.g. Full Wash)" oninput="autoPlSetName(\'' + id + '\', this.value)" />' +
+                    '<button type="button" class="remove-item" onclick="autoPlRemove(\'' + id + '\')" title="Remove">×</button>' +
+                    '</div>' +
+                    '<div class="pl-prices">' + AUTO_VEHICLE_SIZES.map(function(sz) {
+                        var v = it.prices && it.prices[sz.key] != null ? it.prices[sz.key] : '';
+                        return '<label class="pl-price"><span>' + opsEsc(sz.label) + '</span><input type="number" min="0" step="any" inputmode="decimal" placeholder="–" value="' + v + '" oninput="autoPlSetPrice(\'' + id + '\', \'' + sz.key + '\', this.value)" /></label>';
+                    }).join('') + '</div>' +
+                    '</div>';
+            }).join('');
+            autoPlStatus();
+        }
+
+        function autoPlFind(id) { return autoPlDraft.find(function(x) { return x.id === id; }); }
+        function autoPlSetName(id, v) { var it = autoPlFind(id); if (it) { it.name = v; autoPlDirty = true; autoPlStatus(); } }
+        function autoPlSetPrice(id, key, v) {
+            var it = autoPlFind(id);
+            if (!it) return;
+            it.prices = it.prices || {};
+            if (v === '' || v == null) delete it.prices[key]; else it.prices[key] = Number(v);
+            autoPlDirty = true;
+            autoPlStatus();
+        }
+        function autoPlRemove(id) {
+            autoPlDraft = autoPlDraft.filter(function(x) { return x.id !== id; });
+            autoPlDirty = true;
+            autoPlRender();
+        }
+        function autoPlAddService() {
+            autoPlDraft.unshift({ id: 'auto_' + Date.now(), name: '', prices: {} });
+            autoPlDirty = true;
+            autoPlRender();
+        }
+        function autoPlAddStarter() {
+            var starter = (autoPriceList.starter && autoPriceList.starter.length) ? autoPriceList.starter : [
+                { id: 'auto_basic_wash', name: 'Basic Wash', prices: { sedan: 2500, suv: 3500, truck: 4500, van_bus: 5000, bike: 1000 } },
+                { id: 'auto_full_wash', name: 'Full Wash', prices: { sedan: 4000, suv: 5500, truck: 7000, van_bus: 8000, bike: 1500 } },
+                { id: 'auto_interior_detail', name: 'Interior Detail', prices: { sedan: 12000, suv: 16000, truck: 18000, van_bus: 22000 } },
+                { id: 'auto_full_detail', name: 'Full Detail', prices: { sedan: 25000, suv: 35000, truck: 40000, van_bus: 45000 } },
+                { id: 'auto_engine_wash', name: 'Engine Wash', prices: { sedan: 3500, suv: 4500, truck: 5500, van_bus: 6000 } },
+                { id: 'auto_wax_polish', name: 'Wax & Polish', prices: { sedan: 10000, suv: 14000, truck: 16000, van_bus: 18000 } }
+            ];
+            var existing = {};
+            autoPlDraft.forEach(function(it) { existing[String(it.name || '').trim().toLowerCase()] = true; });
+            var added = 0;
+            starter.forEach(function(s) {
+                var k = String(s.name || '').trim().toLowerCase();
+                if (k && !existing[k]) {
+                    autoPlDraft.push(JSON.parse(JSON.stringify(s)));
+                    existing[k] = true;
+                    added++;
+                }
+            });
+            if (added > 0) {
+                autoPlDirty = true;
+                autoPlRender();
+                showToast('Added ' + added + ' Auto package(s). Review prices and Save.', 'success');
+            } else {
+                showToast('Common Auto packages are already in your list', 'success');
+            }
+        }
+        function autoPlSave() {
+            var clean = autoPlDraft.filter(function(it) { return String(it.name || '').trim(); });
+            fetch(API_URL + '/auto-price-list', {
+                method: 'PUT',
+                headers: getHeaders(),
+                body: JSON.stringify({ items: clean })
+            }).then(function(r) {
+                if (!r.ok) return r.json().then(function(e) { throw new Error((e && e.error) || 'Failed to save Auto price list'); });
+                return r.json();
+            }).then(function(d) {
+                autoPriceList.items = d.items || [];
+                autoPriceList.loaded = true;
+                autoPlDraft = JSON.parse(JSON.stringify(autoPriceList.items));
+                autoPlDirty = false;
+                autoPlRender();
+                showToast('Auto price list saved', 'success');
+            }).catch(function(err) {
+                showToast(err.message || 'Could not save Auto price list', 'error');
             });
         }
 
@@ -6680,6 +7155,12 @@ function orderNumberPrefix(settings, code, when) {
             // Form fields are built inside openModal — populate next tick
             setTimeout(function() {
                 populateJobFormFromJob(j);
+                window._jobBeforePhotos = Array.isArray(j.before_photos) ? j.before_photos.slice(0, 4) : [];
+                window._jobAfterPhotos = Array.isArray(j.after_photos) ? j.after_photos.slice(0, 4) : [];
+                if (typeof renderJobPhotoGrid === 'function') {
+                    renderJobPhotoGrid('before');
+                    renderJobPhotoGrid('after');
+                }
                 var svc = document.getElementById('jService');
                 if (svc && (!j.service || j.service === 'Quick capture')) {
                     // leave first real option selected
@@ -6850,8 +7331,24 @@ function orderNumberPrefix(settings, code, when) {
                     '<div class="form-group"><label>Job site / area</label><input type="text" id="jLocation" placeholder="Area or address" /></div>' +
                     modeOptional +
                     '<div class="form-group full-width"><label>Assign staff</label><div id="jobStaffAssign" class="staff-assign-box"><p style="font-size:12px;color:var(--slate);margin:0;">Optional</p></div></div>' +
+                    '<div class="form-group full-width"><label>Before &amp; After Photos (optional, up to 4 each)</label>' +
+                    '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+                    '<div class="photo-upload-box"><strong style="font-size:12px;">📷 Before</strong>' +
+                    '<input type="file" accept="image/*" capture="environment" multiple onchange="handleJobPhotoFiles(\'before\', this)" style="font-size:12px;" />' +
+                    '<div id="jBeforeGrid" class="photo-thumb-grid"></div></div>' +
+                    '<div class="photo-upload-box"><strong style="font-size:12px;">✨ After</strong>' +
+                    '<input type="file" accept="image/*" capture="environment" multiple onchange="handleJobPhotoFiles(\'after\', this)" style="font-size:12px;" />' +
+                    '<div id="jAfterGrid" class="photo-thumb-grid"></div></div>' +
+                    '</div></div>' +
                     '<div class="form-group full-width"><label>Notes</label><textarea id="jNotes" placeholder="Access codes, special requests…"></textarea></div>' +
                     '</div></details>';
+
+                window._jobBeforePhotos = [];
+                window._jobAfterPhotos = [];
+                if (typeof renderJobPhotoGrid === 'function') {
+                    renderJobPhotoGrid('before');
+                    renderJobPhotoGrid('after');
+                }
 
                 try {
                     var jd = document.getElementById('jDate');
@@ -6875,6 +7372,10 @@ function orderNumberPrefix(settings, code, when) {
                 if (cur === 'laundry') {
                     try { wireLaundryPricing(); } catch (eW) { console.error(eW); }
                 }
+                if (cur === 'auto') {
+                    try { attachPlateAutocomplete(); } catch (eAp) { console.error(eAp); }
+                    try { wireAutoJobPricing(); } catch (eAw) { console.error(eAw); }
+                }
             } else if (type === 'client') {
                 f.innerHTML =
                     '<div class="form-group"><label>Name *</label><input type="text" id="cName" required /></div>' +
@@ -6893,13 +7394,25 @@ function orderNumberPrefix(settings, code, when) {
                     '<div class="form-group"><label>Category</label><select id="invCategory">' + catOptions + '</select></div>' +
                     '<div class="form-group"><label>Quantity</label><input type="number" id="invQty" required min="0" /></div>' +
                     '<div class="form-group"><label>Min Stock</label><input type="number" id="invMin" value="3" min="0" /></div>' +
+                    '<div class="form-group full-width"><label>Item Photo (optional)</label>' +
+                    '<div class="photo-upload-box">' +
+                    '<input type="file" accept="image/*" capture="environment" onchange="handleInvPhotoFile(this)" style="font-size:12px;" />' +
+                    '<div id="invPhotoPreview" class="photo-thumb-grid"></div>' +
+                    '</div></div>' +
                     '<div class="form-group full-width"><label>Notes</label><textarea id="invNotes"></textarea></div>';
+                window._invPhotoUrl = null;
             } else if (type === 'staff') {
                 f.innerHTML =
                     '<div class="form-group"><label>Name *</label><input type="text" id="sName" required /></div>' +
                     '<div class="form-group"><label>Phone</label><input type="tel" id="sPhone" /></div>' +
                     '<div class="form-group"><label>Email</label><input type="email" id="sEmail" placeholder="Optional" /></div>' +
-                    '<div class="form-group"><label>Role</label><input type="text" id="sRole" placeholder="Cleaner, Driver…" /></div>';
+                    '<div class="form-group"><label>Job Title</label><input type="text" id="sRole" placeholder="Cashier, Washer, Cleaner…" /></div>' +
+                    '<div class="form-group"><label>Access Level</label><select id="sAccessRole">' +
+                    '<option value="attendant">Attendant / Cashier</option>' +
+                    '<option value="manager">Manager</option>' +
+                    '<option value="cleaner">Cleaner / Washer</option>' +
+                    '</select></div>' +
+                    '<div class="form-group"><label>Login PIN (4–6 digits)</label><input type="password" id="sPin" inputmode="numeric" maxlength="6" placeholder="Optional — enables login" /></div>';
             } else if (type === 'invoice' || type === 'quotation') {
                 var isQuote = type === 'quotation';
                 if (titleEl) titleEl.innerHTML = '<svg class="icon"><use href="#ic-plus"/></svg> ' + (isQuote ? 'New Quotation' : 'New Invoice');
@@ -7063,6 +7576,8 @@ function orderNumberPrefix(settings, code, when) {
 
                 var staffAssignments = collectStaffAssignments();
                 jobData.staff_assignments = staffAssignments;
+                if (Array.isArray(window._jobBeforePhotos)) jobData.before_photos = window._jobBeforePhotos.slice(0, 4);
+                if (Array.isArray(window._jobAfterPhotos)) jobData.after_photos = window._jobAfterPhotos.slice(0, 4);
 
                 var savePromise;
                 if (modalType === 'editJob' && jobEditId) {
@@ -7205,7 +7720,8 @@ function orderNumberPrefix(settings, code, when) {
                         name: name,
                         category: category || currentServiceType || 'cleaning',
                         quantity: quantity,
-                        min_stock: minStock || 3
+                        min_stock: minStock || 3,
+                        photo_url: window._invPhotoUrl || undefined
                     })
                     .then(function() {
                         showToast('Inventory item added!', 'success');
@@ -7235,10 +7751,13 @@ function orderNumberPrefix(settings, code, when) {
                 var phone = val('sPhone');
                 var email = val('sEmail');
                 var role = val('sRole') || 'Staff';
+                var accessRole = val('sAccessRole') || 'attendant';
+                var pin = val('sPin');
 
                 if (!name) { showToast('Enter name', 'error'); return; }
+                if (pin && !/^\d{4,6}$/.test(pin)) { showToast('Staff PIN must be 4 to 6 digits', 'error'); return; }
 
-                createStaff({ name: name, phone: phone || '', email: email || '', role: role })
+                createStaff({ name: name, phone: phone || '', email: email || '', role: role, access_role: accessRole, pin: pin || undefined, login_enabled: !!pin })
                     .then(function() {
                         showToast('Staff added!', 'success');
                         closeModal();
@@ -8352,6 +8871,9 @@ function orderNumberPrefix(settings, code, when) {
                         '<input type="hidden" id="ccDateInput" value="' + opsEsc(p.date || '') + '" />' +
                         '<div class="form-group"><label>Date</label><input type="text" value="' + opsEsc(p.date || '') + '" disabled /></div>' +
                         '<div class="form-group"><label>Expected cash in till</label><input type="text" value="' + formatMoneyExact(p.expected_cash || 0) + '" disabled /></div>' +
+                        (Number(p.cash_expenses || 0) > 0
+                            ? '<div class="form-group"><label>Cash expenses deducted</label><input type="text" value="−' + formatMoneyExact(p.cash_expenses || 0) + '" disabled /></div>'
+                            : '') +
                         '<div class="form-group"><label>Transfers today</label><input type="text" value="' + formatMoneyExact(p.transfer_total || 0) + '" disabled /></div>' +
                         '<div class="form-group"><label>POS / card today</label><input type="text" value="' + formatMoneyExact(p.pos_total || 0) + '" disabled /></div>' +
                         '<div class="form-group full-width"><label>Counted cash in drawer (' + moneySymbol() + ') *</label><input type="number" id="ccCountedInput" min="0" step="any" value="' + (p.expected_cash || 0) + '" required /></div>' +
@@ -8392,4 +8914,210 @@ function orderNumberPrefix(settings, code, when) {
                 .catch(function() {
                     body.innerHTML = '<p style="color:var(--red);font-size:13px;">Could not load audit log.</p>';
                 });
+        }
+
+
+        // ─── BEFORE/AFTER JOB PHOTOS, INVENTORY PHOTOS & DAILY EXPENSES ───
+        function compressImageFile(file, maxDim, quality) {
+            maxDim = maxDim || 900;
+            quality = quality || 0.72;
+            return new Promise(function(resolve, reject) {
+                var reader = new FileReader();
+                reader.onerror = function() { reject(new Error('Could not read image')); };
+                reader.onload = function(ev) {
+                    var img = new Image();
+                    img.onerror = function() { reject(new Error('Invalid image file')); };
+                    img.onload = function() {
+                        var w = img.width || 1, h = img.height || 1;
+                        if (w > maxDim || h > maxDim) {
+                            if (w >= h) { h = Math.round(h * maxDim / w); w = maxDim; }
+                            else { w = Math.round(w * maxDim / h); h = maxDim; }
+                        }
+                        var canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        var ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0, w, h);
+                        resolve(canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.src = ev.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        function openPhotoLightbox(src) {
+            if (!src) return;
+            var old = document.getElementById('photoLightboxOverlay');
+            if (old) old.remove();
+            var ov = document.createElement('div');
+            ov.id = 'photoLightboxOverlay';
+            ov.className = 'modal-overlay active';
+            ov.style.zIndex = '9999';
+            ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:680px;padding:12px;background:#0b1526;">' +
+                '<div style="display:flex;justify-content:flex-end;margin-bottom:8px;">' +
+                '<button type="button" class="btn btn-outline btn-sm" style="color:#fff;border-color:rgba(255,255,255,.3);" onclick="document.getElementById(\'photoLightboxOverlay\').remove()">Close ×</button>' +
+                '</div>' +
+                '<img src="' + opsEsc(src) + '" alt="Photo" style="width:100%;max-height:76vh;object-fit:contain;border-radius:10px;display:block;" />' +
+                '</div>';
+            document.body.appendChild(ov);
+        }
+
+        function renderJobPhotoGrid(kind) {
+            var arr = kind === 'after' ? (window._jobAfterPhotos || []) : (window._jobBeforePhotos || []);
+            var grid = document.getElementById(kind === 'after' ? 'jAfterGrid' : 'jBeforeGrid');
+            if (!grid) return;
+            grid.innerHTML = arr.map(function(src, idx) {
+                return '<div class="photo-thumb-wrap">' +
+                    '<img src="' + opsEsc(src) + '" alt="' + opsEsc(kind) + '" onclick="openPhotoLightbox(\'' + escJsAttr(src) + '\')" />' +
+                    '<button type="button" class="photo-thumb-remove" onclick="removeJobPhoto(\'' + kind + '\',' + idx + ')">×</button>' +
+                    '</div>';
+            }).join('');
+        }
+
+        function removeJobPhoto(kind, idx) {
+            var arr = kind === 'after' ? (window._jobAfterPhotos || []) : (window._jobBeforePhotos || []);
+            arr.splice(idx, 1);
+            renderJobPhotoGrid(kind);
+        }
+
+        function handleJobPhotoFiles(kind, input) {
+            if (!input || !input.files || !input.files.length) return;
+            var arr = kind === 'after'
+                ? (window._jobAfterPhotos = window._jobAfterPhotos || [])
+                : (window._jobBeforePhotos = window._jobBeforePhotos || []);
+            var files = Array.prototype.slice.call(input.files).slice(0, Math.max(0, 4 - arr.length));
+            if (!files.length) {
+                showToast('Maximum 4 ' + kind + ' photos per job', 'error');
+                input.value = '';
+                return;
+            }
+            Promise.all(files.map(function(f) { return compressImageFile(f, 900, 0.72); }))
+                .then(function(urls) {
+                    urls.forEach(function(u) { if (arr.length < 4) arr.push(u); });
+                    renderJobPhotoGrid(kind);
+                    input.value = '';
+                })
+                .catch(function(err) {
+                    showToast((err && err.message) || 'Could not process photo', 'error');
+                });
+        }
+
+        function handleInvPhotoFile(input) {
+            if (!input || !input.files || !input.files[0]) return;
+            compressImageFile(input.files[0], 520, 0.72)
+                .then(function(url) {
+                    window._invPhotoUrl = url;
+                    var prev = document.getElementById('invPhotoPreview');
+                    if (prev) {
+                        prev.innerHTML = '<div class="photo-thumb-wrap">' +
+                            '<img src="' + opsEsc(url) + '" alt="Item preview" onclick="openPhotoLightbox(\'' + escJsAttr(url) + '\')" />' +
+                            '<button type="button" class="photo-thumb-remove" onclick="removeInvPhoto()">×</button>' +
+                            '</div>';
+                    }
+                })
+                .catch(function(err) { showToast((err && err.message) || 'Invalid image', 'error'); });
+        }
+
+        function removeInvPhoto() {
+            window._invPhotoUrl = null;
+            var prev = document.getElementById('invPhotoPreview');
+            if (prev) prev.innerHTML = '';
+        }
+
+        function openExpensesModal() {
+            var existing = document.getElementById('expensesModalOverlay');
+            if (existing) existing.remove();
+            var ov = document.createElement('div');
+            ov.id = 'expensesModalOverlay';
+            ov.className = 'modal-overlay active';
+            ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+            var today = new Date().toISOString().slice(0, 10);
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:540px;">' +
+                '<div class="modal-header"><h3>💸 Daily Expenses</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'expensesModalOverlay\').remove()">×</button></div>' +
+                '<div style="padding:16px 20px;max-height:76vh;overflow-y:auto;">' +
+                '<div class="form-grid" style="margin-bottom:12px;">' +
+                '<div class="form-group"><label>Amount (' + moneySymbol() + ') *</label><input type="number" id="expAmount" min="1" step="any" placeholder="e.g. 3500" /></div>' +
+                '<div class="form-group"><label>Category</label><select id="expCategory">' +
+                '<option>Supplies / Detergent</option><option>Fuel / Diesel</option><option>Transport</option>' +
+                '<option>Staff Payout</option><option>Repairs</option><option>Other</option></select></div>' +
+                '<div class="form-group"><label>Paid from</label><select id="expMethod"><option value="Cash">Cash (drawer)</option><option value="Transfer">Transfer</option><option value="POS">POS</option></select></div>' +
+                '<div class="form-group"><label>Date</label><input type="date" id="expDate" value="' + today + '" /></div>' +
+                '<div class="form-group full-width"><label>Note</label><input type="text" id="expNote" placeholder="Optional details (e.g. 5L Hypo &amp; starch)" /></div>' +
+                '</div>' +
+                '<button type="button" class="btn btn-primary" style="width:100%;margin-bottom:16px;" onclick="submitExpense()">+ Record Expense</button>' +
+                '<div id="expensesListBox"><p style="color:var(--slate);font-size:13px;">Loading expenses…</p></div>' +
+                '</div></div>';
+            document.body.appendChild(ov);
+            loadExpensesList();
+        }
+
+        function loadExpensesList() {
+            var box = document.getElementById('expensesListBox');
+            if (!box) return;
+            apiFetch('/expenses?limit=40')
+                .then(function(r) { return r.ok ? r.json() : []; })
+                .then(function(rows) {
+                    if (!rows || !rows.length) {
+                        box.innerHTML = '<p style="color:var(--slate);font-size:13px;margin:0;">No expenses recorded yet.</p>';
+                        return;
+                    }
+                    var total = rows.reduce(function(s, x) { return s + Number(x.amount || 0); }, 0);
+                    box.innerHTML =
+                        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+                        '<strong style="font-size:13px;">Recent expenses</strong>' +
+                        '<span style="font-size:13px;font-weight:800;color:var(--red);">Total: ' + formatMoneyExact(total) + '</span></div>' +
+                        rows.map(function(ex) {
+                            return '<div class="ex-row">' +
+                                '<div><strong>' + opsEsc(ex.category || 'Expense') + '</strong> · <span style="color:var(--slate);">' + opsEsc(ex.method || 'Cash') + ' · ' + opsEsc(ex.expense_date || '') + '</span>' +
+                                (ex.note ? '<div style="color:var(--slate);font-size:11px;">' + opsEsc(ex.note) + '</div>' : '') + '</div>' +
+                                '<div style="text-align:right;white-space:nowrap;"><strong>' + formatMoneyExact(ex.amount) + '</strong>' +
+                                (actorHasPerm('manage_settings') ? ' <button type="button" class="btn btn-outline btn-sm" style="padding:2px 6px;font-size:11px;margin-left:6px;" onclick="deleteExpenseItem(\'' + escJsAttr(ex.id) + '\')">×</button>' : '') +
+                                '</div></div>';
+                        }).join('');
+                })
+                .catch(function() {
+                    if (box) box.innerHTML = '<p style="color:var(--slate);font-size:13px;">Could not load expenses.</p>';
+                });
+        }
+
+        function submitExpense() {
+            var amount = parseFloat((document.getElementById('expAmount') || {}).value);
+            var category = (document.getElementById('expCategory') || {}).value || 'Supplies / Detergent';
+            var method = (document.getElementById('expMethod') || {}).value || 'Cash';
+            var expense_date = (document.getElementById('expDate') || {}).value || '';
+            var note = String((document.getElementById('expNote') || {}).value || '').trim();
+            if (!amount || amount <= 0) { showToast('Enter a valid amount', 'error'); return; }
+            fetch(API_URL + '/expenses', {
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify({ amount: amount, category: category, method: method, expense_date: expense_date, note: note })
+            }).then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+            .then(function(res) {
+                if (!res.ok) throw new Error((res.d && res.d.error) || 'Failed to record expense');
+                showToast('Expense recorded', 'success');
+                var amtEl = document.getElementById('expAmount'); if (amtEl) amtEl.value = '';
+                var noteEl = document.getElementById('expNote'); if (noteEl) noteEl.value = '';
+                loadExpensesList();
+                if (typeof loadControlsSummary === 'function') loadControlsSummary();
+            }).catch(function(err) {
+                showToast(err.message || 'Could not record expense', 'error');
+            });
+        }
+
+        function deleteExpenseItem(id) {
+            fetch(API_URL + '/expenses/' + encodeURIComponent(id), {
+                method: 'DELETE',
+                headers: getHeaders()
+            }).then(function(r) {
+                if (!r.ok) throw new Error('Delete failed');
+                loadExpensesList();
+                if (typeof loadControlsSummary === 'function') loadControlsSummary();
+            }).catch(function(err) {
+                showToast(err.message || 'Could not delete expense', 'error');
+            });
         }
