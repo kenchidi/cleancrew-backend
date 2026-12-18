@@ -1719,6 +1719,8 @@
             if (job.discount_value != null) payload.discount_value = job.discount_value;
             if (job.pin_token) payload.pin_token = job.pin_token;
             if (job.owner_pin) payload.owner_pin = job.owner_pin;
+            if (Array.isArray(job.before_photos) && job.before_photos.length) payload.before_photos = job.before_photos;
+            if (Array.isArray(job.after_photos) && job.after_photos.length) payload.after_photos = job.after_photos;
 
             return apiFetch('/jobs', {
                     method: 'POST',
@@ -1971,6 +1973,7 @@
             };
             // Only send location_id if user actually set a branch (column may not exist yet)
             if (item.location_id) payload.location_id = item.location_id;
+            if (item.photo_url) payload.photo_url = item.photo_url;
             Object.keys(payload).forEach(function(k) {
                 if (payload[k] === undefined || payload[k] === null || payload[k] === '') delete payload[k];
             });
@@ -3271,6 +3274,7 @@ async function shareInvoiceWhatsApp(id) {
                             '<td><div class="table-actions">' +
                             '<button type="button" class="btn btn-outline btn-sm inv-inc">+</button>' +
                             '<button type="button" class="btn btn-outline btn-sm inv-dec">−</button>' +
+                            '<button type="button" class="btn btn-outline btn-sm inv-photo" title="Add / change photo">📷</button>' +
                             '<button type="button" class="btn btn-danger btn-sm inv-del">Delete</button>' +
                             '</div></td>' +
                             '</tr>';
@@ -3282,9 +3286,11 @@ async function shareInvoiceWhatsApp(id) {
                         var id = row.getAttribute('data-id');
                         var inc = row.querySelector('.inv-inc');
                         var dec = row.querySelector('.inv-dec');
+                        var phBtn = row.querySelector('.inv-photo');
                         var del = row.querySelector('.inv-del');
                         if (inc) inc.onclick = function() { adjustInventoryQty(id, 1); };
                         if (dec) dec.onclick = function() { adjustInventoryQty(id, -1); };
+                        if (phBtn) phBtn.onclick = function() { pickInventoryPhotoForExisting(id); };
                         if (del) del.onclick = function(ev) { if (ev) { ev.preventDefault(); ev.stopPropagation(); } deleteInventory(id); };
                     });
                 })
@@ -9180,4 +9186,31 @@ function orderNumberPrefix(settings, code, when) {
                         listEl.innerHTML = '<p style="color:var(--slate);font-size:13px;margin:0;">Could not load expenses.</p>';
                     });
             }
+        }
+
+
+        function pickInventoryPhotoForExisting(itemId) {
+            var inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = 'image/*';
+            inp.capture = 'environment';
+            inp.onchange = function() {
+                if (!inp.files || !inp.files[0]) return;
+                compressImageFile(inp.files[0], 520, 0.72)
+                    .then(function(url) {
+                        return updateInventoryItem(itemId, { photo_url: url });
+                    })
+                    .then(function(updated) {
+                        if (!updated || !updated.photo_url) {
+                            showToast('Photo could not be saved — make sure migrations_photos_expenses.sql is run in Supabase.', 'error');
+                        } else {
+                            showToast('Item photo updated', 'success');
+                        }
+                        renderInventory();
+                    })
+                    .catch(function(err) {
+                        showToast((err && err.message) || 'Could not update photo', 'error');
+                    });
+            };
+            inp.click();
         }
