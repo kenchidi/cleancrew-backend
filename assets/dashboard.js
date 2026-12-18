@@ -9214,3 +9214,286 @@ function orderNumberPrefix(settings, code, when) {
             };
             inp.click();
         }
+
+
+        // ─── CREW ASSISTANT & PRICE LIST IMPORTER ──────────────────────
+        function toggleCrewAssistant(forceState) {
+            var panel = document.getElementById('crewAssistantPanel');
+            if (!panel) return;
+            var next = typeof forceState === 'boolean' ? forceState : !panel.classList.contains('open');
+            panel.classList.toggle('open', next);
+            panel.setAttribute('aria-hidden', next ? 'false' : 'true');
+            if (next) {
+                var inp = document.getElementById('crewAssistInput');
+                if (inp) setTimeout(function() { inp.focus(); }, 60);
+            }
+        }
+
+        function appendAssistMsg(sender, html) {
+            var feed = document.getElementById('crewAssistFeed');
+            if (!feed) return;
+            var div = document.createElement('div');
+            div.className = 'assist-msg ' + (sender === 'user' ? 'user' : 'bot');
+            div.innerHTML = html;
+            feed.appendChild(div);
+            feed.scrollTop = feed.scrollHeight;
+        }
+
+        function submitCrewAssistant() {
+            var inp = document.getElementById('crewAssistInput');
+            if (!inp) return;
+            var q = String(inp.value || '').trim();
+            if (!q) return;
+            inp.value = '';
+            askCrewAssistant(q);
+        }
+
+        function askCrewAssistant(q) {
+            toggleCrewAssistant(true);
+            appendAssistMsg('user', opsEsc(q));
+            var lower = String(q || '').toLowerCase();
+
+            // Navigation intents
+            if (/\b(import|upload|scan|paste)\b.*\b(price|list|menu)\b/.test(lower) || lower.indexOf('import price') !== -1) {
+                if (!actorHasPerm('manage_settings')) {
+                    appendAssistMsg('bot', 'Only the Owner can change Price Lists.');
+                    return;
+                }
+                appendAssistMsg('bot', 'Opening the Price List Importer where you can paste text or upload a photo, PDF, or CSV.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="openPriceImportModal()">Open Importer</button></div>');
+                return;
+            }
+            if (/\b(cash close|close till|till|reconcile)\b/.test(lower)) {
+                appendAssistMsg('bot', 'Go to <strong>Till &amp; Money</strong> to see expected cash, transfers, POS, and close your drawer.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="switchTab(\'till\');toggleCrewAssistant(false);">Open Till &amp; Money</button>' +
+                    (actorHasPerm('cash_close') ? '<button type="button" class="btn btn-outline btn-sm" onclick="openCashCloseModal()">Close Till Now</button>' : '') + '</div>');
+                return;
+            }
+            if (/\b(expense|spend|fuel|diesel|detergent)\b/.test(lower)) {
+                appendAssistMsg('bot', 'Log daily expenses (diesel, supplies, transport) in <strong>Till &amp; Money</strong>. Cash expenses automatically deduct from expected till cash.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="openExpensesModal()">+ Record Expense</button></div>');
+                return;
+            }
+            if (/\b(staff|pin|login|cashier|role)\b/.test(lower)) {
+                if (!actorHasPerm('manage_staff')) {
+                    appendAssistMsg('bot', 'Ask the business Owner to manage staff PINs and roles.');
+                    return;
+                }
+                appendAssistMsg('bot', 'Manage Staff PINs, access roles, and copy your Shop Code in the <strong>Staff</strong> tab.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="switchTab(\'staff\');toggleCrewAssistant(false);">Open Staff Tab</button></div>');
+                return;
+            }
+            if (/\b(exception|audit|void|theft|discount|gap)\b/.test(lower)) {
+                if (!actorHasPerm('view_exceptions')) {
+                    appendAssistMsg('bot', 'Exceptions and Audit Logs are restricted to Managers and Owners.');
+                    return;
+                }
+                appendAssistMsg('bot', 'Review voids, high discounts, below-list prices, and order number gaps in <strong>Exceptions</strong> or <strong>Audit Log</strong>.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="openExceptionsModal()">View Exceptions</button>' +
+                    '<button type="button" class="btn btn-outline btn-sm" onclick="openAuditLogModal()">Audit Log</button></div>');
+                return;
+            }
+            if (/\b(price list|pricing|matrix)\b/.test(lower)) {
+                if (!actorHasPerm('manage_settings')) {
+                    appendAssistMsg('bot', 'Price lists are managed by the Owner in Settings.');
+                    return;
+                }
+                appendAssistMsg('bot', 'Your price list is under <strong>Settings → Price list</strong> (filtered by Laundry, Auto, or Cleaning mode).' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="switchTab(\'settings\');setTimeout(function(){switchSettingsPanel(\'prices\');},60);toggleCrewAssistant(false);">Go to Price List</button>' +
+                    '<button type="button" class="btn btn-outline btn-sm" onclick="openPriceImportModal()">Import Prices</button></div>');
+                return;
+            }
+            if (/\b(receipt|tag|garment|qr|print)\b/.test(lower)) {
+                appendAssistMsg('bot', 'Open any order in <strong>Jobs</strong> to print a <code>58mm/80mm/A4</code> receipt or QR garment tags.' +
+                    '<div class="assist-actions"><button type="button" class="btn btn-primary btn-sm" onclick="switchTab(\'jobs\');toggleCrewAssistant(false);">Open Jobs</button></div>');
+                return;
+            }
+
+            // Business insights (today / owes / general)
+            apiFetch('/assistant/insights')
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(d) {
+                    if (!d) {
+                        appendAssistMsg('bot', 'I could not load business insights right now.');
+                        return;
+                    }
+                    if (/\b(owe|unpaid|debt|balance|pending pay)\b/.test(lower)) {
+                        if (!d.top_debtors || !d.top_debtors.length) {
+                            appendAssistMsg('bot', 'Great news — no unpaid orders or invoices right now!');
+                            return;
+                        }
+                        var lines = d.top_debtors.map(function(x) {
+                            var wa = x.phone
+                                ? ' <button type="button" class="btn btn-whatsapp btn-sm" style="padding:2px 8px;font-size:11px;" onclick="sendSingleWhatsApp(\'' + escJsAttr(x.client) + '\',\'' + escJsAttr(x.phone) + '\')">WhatsApp</button>'
+                                : '';
+                            return '<div style="margin-top:4px;">• <strong>' + opsEsc(x.client) + '</strong> (' + opsEsc(x.ref) + '): <strong>' + formatMoneyExact(x.balance) + '</strong>' + wa + '</div>';
+                        }).join('');
+                        appendAssistMsg('bot',
+                            '<strong>' + d.unpaid_count + ' unpaid item(s)</strong>' +
+                            (d.revenue_visible ? ' · Total owed: <strong>' + formatMoneyExact(d.total_unpaid || 0) + '</strong>' : '') +
+                            lines
+                        );
+                        return;
+                    }
+
+                    // Default: Today's business snapshot
+                    var html = '<strong>Snapshot (' + opsEsc(d.date) + ')</strong><br>' +
+                        '• Jobs today: <strong>' + d.jobs_today + '</strong> · Open jobs: <strong>' + d.jobs_open + '</strong><br>' +
+                        '• Unpaid orders/invoices: <strong>' + d.unpaid_count + '</strong>';
+                    if (d.revenue_visible) {
+                        html += '<br>• Sales today: <strong>' + formatMoneyExact(d.revenue_today || 0) + '</strong> · 7-day: <strong>' + formatMoneyExact(d.revenue_7d || 0) + '</strong>' +
+                            '<br>• Expenses today: <strong>' + formatMoneyExact(d.expenses_today || 0) + '</strong>';
+                    }
+                    html += '<div class="assist-actions">' +
+                        '<button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\'till\');toggleCrewAssistant(false);">Till &amp; Money</button>' +
+                        '<button type="button" class="btn btn-outline btn-sm" onclick="askCrewAssistant(\'Who owes us money?\')">Who owes us?</button>' +
+                        '</div>';
+                    appendAssistMsg('bot', html);
+                })
+                .catch(function() {
+                    appendAssistMsg('bot', 'Could not reach the server. Please try again.');
+                });
+        }
+
+        function openPriceImportModal(modeOverride) {
+            if (!actorHasPerm('manage_settings')) {
+                showToast('Only the Owner can import price lists', 'error');
+                return;
+            }
+            var old = document.getElementById('priceImportOverlay');
+            if (old) old.remove();
+            var startMode = (modeOverride === 'auto' || (!modeOverride && currentServiceType === 'auto')) ? 'auto' : 'laundry';
+            var ov = document.createElement('div');
+            ov.id = 'priceImportOverlay';
+            ov.className = 'modal-overlay active';
+            ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:600px;">' +
+                '<div class="modal-header"><h3>📥 Import Price List (Text, Photo, PDF, CSV)</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'priceImportOverlay\').remove()">×</button></div>' +
+                '<div style="padding:16px 20px;max-height:78vh;overflow-y:auto;">' +
+                '<div class="form-grid" style="margin-bottom:10px;">' +
+                '<div class="form-group"><label>Target Mode</label><select id="piMode">' +
+                '<option value="laundry"' + (startMode === 'laundry' ? ' selected' : '') + '>Laundry Price List</option>' +
+                '<option value="auto"' + (startMode === 'auto' ? ' selected' : '') + '>Auto Wash &amp; Detailing Matrix</option>' +
+                '</select></div>' +
+                '<div class="form-group"><label>Upload Photo / PDF / CSV (optional)</label>' +
+                '<input type="file" id="piFile" accept="image/*,.pdf,.csv,.txt" style="font-size:12px;" /></div>' +
+                '</div>' +
+                '<div class="form-group"><label>Or paste your price list here</label>' +
+                '<textarea id="piText" rows="4" placeholder="Example (Laundry):&#10;Shirt - Wash &amp; Iron 1200, Dry Clean 1500, Iron 800&#10;Agbada 3500&#10;&#10;Example (Auto):&#10;Full Wash - Sedan 4000, SUV 5500, Truck 7000"></textarea></div>' +
+                '<button type="button" id="piParseBtn" class="btn btn-primary" style="width:100%;margin:8px 0 12px;" onclick="runPriceListImport()">Extract Prices →</button>' +
+                '<div id="piPreviewBox"></div>' +
+                '</div></div>';
+            document.body.appendChild(ov);
+        }
+
+        function runPriceListImport() {
+            var mode = (document.getElementById('piMode') || {}).value || 'laundry';
+            var textVal = String((document.getElementById('piText') || {}).value || '').trim();
+            var fileInp = document.getElementById('piFile');
+            var file = fileInp && fileInp.files && fileInp.files[0];
+            var btn = document.getElementById('piParseBtn');
+            var box = document.getElementById('piPreviewBox');
+
+            if (!textVal && !file) {
+                showToast('Paste your price list or choose a photo/PDF/CSV file', 'error');
+                return;
+            }
+
+            if (btn) { btn.disabled = true; btn.textContent = 'Reading price list…'; }
+            if (box) box.innerHTML = '<p style="color:var(--slate);font-size:13px;">Extracting items &amp; prices…</p>';
+
+            var getPayload = function() {
+                if (!file) return Promise.resolve({ mode: mode, text: textVal });
+                if (file.type && file.type.indexOf('image/') === 0) {
+                    return compressImageFile(file, 1400, 0.85).then(function(url) {
+                        return { mode: mode, text: textVal, file_data_url: url, file_name: file.name };
+                    });
+                }
+                return new Promise(function(resolve, reject) {
+                    var r = new FileReader();
+                    r.onerror = function() { reject(new Error('Could not read file')); };
+                    r.onload = function(ev) { resolve({ mode: mode, text: textVal, file_data_url: ev.target.result, file_name: file.name }); };
+                    r.readAsDataURL(file);
+                });
+            };
+
+            getPayload()
+                .then(function(payload) {
+                    return fetch(API_URL + '/assistant/parse-price-list', {
+                        method: 'POST',
+                        headers: getHeaders(),
+                        body: JSON.stringify(payload)
+                    });
+                })
+                .then(function(r) { return r.json().then(function(d) { return { ok: r.ok, d: d }; }); })
+                .then(function(res) {
+                    if (!res.ok) throw new Error((res.d && res.d.error) || 'Could not parse price list');
+                    window._importedPriceItems = res.d.items || [];
+                    window._importedPriceMode = res.d.mode || mode;
+                    if (!window._importedPriceItems.length) {
+                        box.innerHTML = '<p style="color:var(--red);font-size:13px;">No items with prices were detected. Try formatting each item on its own line (e.g. <code>Shirt 1200</code>).</p>';
+                        return;
+                    }
+                    var rowsHtml = window._importedPriceItems.map(function(it) {
+                        var pTxt = Object.keys(it.prices || {}).map(function(k) {
+                            return k.replace(/_/g, ' ') + ': ' + formatMoneyExact(it.prices[k]);
+                        }).join(' · ');
+                        return '<div class="ex-row"><div><strong>' + opsEsc(it.name) + '</strong>' +
+                            (it.category ? ' <span style="color:var(--slate);">(' + opsEsc(it.category) + ')</span>' : '') +
+                            '</div><div style="text-align:right;">' + opsEsc(pTxt) + '</div></div>';
+                    }).join('');
+                    box.innerHTML =
+                        '<div style="margin-bottom:8px;font-size:13px;"><strong>Found ' + window._importedPriceItems.length + ' item(s)</strong> — review below, then apply to Settings:</div>' +
+                        '<div style="max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:10px;">' + rowsHtml + '</div>' +
+                        '<button type="button" class="btn btn-primary" style="width:100%;" onclick="applyImportedPrices()">Apply to ' + (window._importedPriceMode === 'auto' ? 'Auto' : 'Laundry') + ' Price List</button>';
+                })
+                .catch(function(err) {
+                    if (box) box.innerHTML = '<p style="color:var(--red);font-size:13px;">' + opsEsc(err.message || 'Import failed') + '</p>';
+                })
+                .finally(function() {
+                    if (btn) { btn.disabled = false; btn.textContent = 'Extract Prices →'; }
+                });
+        }
+
+        function applyImportedPrices() {
+            var items = window._importedPriceItems || [];
+            var mode = window._importedPriceMode || 'laundry';
+            if (!items.length) return;
+            var ov = document.getElementById('priceImportOverlay');
+            if (ov) ov.remove();
+
+            if (typeof setServiceType === 'function' && currentServiceType !== mode) {
+                setServiceType(mode);
+            }
+            switchTab('settings');
+            setTimeout(function() {
+                switchSettingsPanel('prices');
+                if (mode === 'auto') {
+                    loadAutoPriceListForm().then(function() {
+                        var existing = {};
+                        autoPlDraft.forEach(function(it) { existing[String(it.name || '').trim().toLowerCase()] = true; });
+                        items.forEach(function(it) {
+                            var k = String(it.name || '').trim().toLowerCase();
+                            if (!existing[k]) { autoPlDraft.push(it); existing[k] = true; }
+                        });
+                        autoPlDirty = true;
+                        autoPlRender();
+                        showToast('Loaded ' + items.length + ' Auto service(s). Review and click Save Auto price list.', 'success');
+                    });
+                } else {
+                    loadPriceListForm().then(function() {
+                        var existing = {};
+                        plDraft.forEach(function(it) { existing[String(it.name || '').trim().toLowerCase()] = true; });
+                        items.forEach(function(it) {
+                            var k = String(it.name || '').trim().toLowerCase();
+                            if (!existing[k]) { plDraft.push(it); existing[k] = true; }
+                        });
+                        plDirty = true;
+                        plRender();
+                        showToast('Loaded ' + items.length + ' Laundry item(s). Review and click Save price list.', 'success');
+                    });
+                }
+            }, 80);
+        }

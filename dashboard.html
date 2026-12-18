@@ -1203,6 +1203,7 @@
                                     <div class="pl-toolbar">
                                         <button type="button" class="btn btn-outline btn-sm" onclick="plAddItem()">+ Add item</button>
                                         <button type="button" class="btn btn-outline btn-sm" onclick="plAddStarter()">Add common items</button>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="openPriceImportModal('laundry')">📥 Import text / photo</button>
                                         <input type="search" id="plSearch" placeholder="Search items" oninput="plRender()" />
                                     </div>
                                     <div id="plStatus" class="pl-status"></div>
@@ -1218,6 +1219,7 @@
                                     <div class="pl-toolbar">
                                         <button type="button" class="btn btn-outline btn-sm" onclick="autoPlAddService()">+ Add service</button>
                                         <button type="button" class="btn btn-outline btn-sm" onclick="autoPlAddStarter()">Load common packages</button>
+                                        <button type="button" class="btn btn-outline btn-sm" onclick="openPriceImportModal('auto')">📥 Import text / photo</button>
                                         <input type="search" id="autoPlSearch" placeholder="Search services" oninput="autoPlRender()" />
                                     </div>
                                     <div id="autoPlStatus" class="pl-status"></div>
@@ -1604,5 +1606,30 @@ function init(){addToggle();scan();
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",init);else init();
 })();
 </script>
+
+<!-- ════ CREW ASSISTANT WIDGET ════ -->
+<button type="button" id="crewAssistantFab" onclick="toggleCrewAssistant()" aria-label="Open Crew Assistant">✨ Assistant</button>
+<div id="crewAssistantPanel" aria-hidden="true">
+    <div class="assist-head">
+        <div>
+            <strong>✨ Crew Assistant</strong>
+            <span>Navigate &amp; understand your numbers</span>
+        </div>
+        <button type="button" class="modal-close" onclick="toggleCrewAssistant(false)">×</button>
+    </div>
+    <div class="assist-chips">
+        <button type="button" onclick="askCrewAssistant('How did we do today?')">📊 Today</button>
+        <button type="button" onclick="askCrewAssistant('Who owes us money?')">💸 Who owes</button>
+        <button type="button" onclick="openPriceImportModal()">📥 Import prices</button>
+        <button type="button" onclick="askCrewAssistant('Where is cash close?')">💵 Cash close</button>
+    </div>
+    <div id="crewAssistFeed" class="assist-feed">
+        <div class="assist-msg bot">Hi! Ask me about today’s sales, unpaid balances, where to find a feature, or tap <strong>Import prices</strong> to load your price list from text, a photo, or PDF.</div>
+    </div>
+    <form class="assist-form" onsubmit="event.preventDefault(); submitCrewAssistant();">
+        <input type="text" id="crewAssistInput" placeholder="Ask e.g. 'who owes us?' or 'staff PIN'" autocomplete="off" />
+        <button type="submit" class="btn btn-primary btn-sm">Ask</button>
+    </form>
+</div>
 </body>
 </html>
