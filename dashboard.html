@@ -245,6 +245,26 @@
             <button type="button" class="btn btn-primary" id="overviewNewJobBtn" onclick="openModal('job')">+ New Job</button>
         </div>
 
+        <div class="first-job-card" id="firstJobCard" hidden>
+            <div class="fj-top">
+                <div>
+                    <span class="fj-badge">✨ Quick Start · 30 seconds</span>
+                    <h3>Log your first job &amp; see your receipt live</h3>
+                    <p>Pick your business below — we’ll pre-load starter prices so you can test right away.</p>
+                </div>
+                <button type="button" class="fj-dismiss" onclick="dismissFirstJobCard()" aria-label="Dismiss quick start">×</button>
+            </div>
+            <div class="fj-modes" role="group" aria-label="Choose business type">
+                <button type="button" id="fjMode-cleaning" onclick="selectFirstJobMode('cleaning')">🧹 Cleaning</button>
+                <button type="button" id="fjMode-laundry" onclick="selectFirstJobMode('laundry')">👕 Laundry</button>
+                <button type="button" id="fjMode-auto" onclick="selectFirstJobMode('auto')">🚗 Auto Wash</button>
+            </div>
+            <div class="fj-actions">
+                <button type="button" class="btn btn-primary fj-cta" onclick="startFirstJobFlow()">+ Log my first job (1 of 25 free)</button>
+                <span class="fj-hint">Tip: You can test with your own phone number to see the WhatsApp receipt &amp; pickup code.</span>
+            </div>
+        </div>
+
 <div class="card overdue-card" id="ovOverdueCard" hidden>
                 <div class="card-header">
                     <h3 style="margin:0;font-size:15px;color:#dc2626;" id="ovOverdueTitle">Overdue orders</h3>

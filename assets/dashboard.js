@@ -4057,6 +4057,7 @@ async function shareInvoiceWhatsApp(id) {
         function renderOverview(jobs, clients) {
             jobs = jobs || [];
             clients = clients || [];
+            if (typeof updateFirstJobCard === 'function') updateFirstJobCard(jobs);
             var filteredJobs = jobs.filter(function(j) {
                 if (String(j.status || '').toLowerCase() === 'void') return false;
                 return typeof getJobMode === 'function' ? getJobMode(j) === currentServiceType : true;
@@ -7590,6 +7591,7 @@ function orderNumberPrefix(settings, code, when) {
                 if (Array.isArray(window._jobBeforePhotos)) jobData.before_photos = window._jobBeforePhotos.slice(0, 4);
                 if (Array.isArray(window._jobAfterPhotos)) jobData.after_photos = window._jobAfterPhotos.slice(0, 4);
 
+                var wasFirstJob = (modalType !== 'editJob') && (!jobsData || jobsData.length === 0) && !localStorage.getItem('cc_first_job_celebrated');
                 var savePromise;
                 if (modalType === 'editJob' && jobEditId) {
                     savePromise = updateJob(jobEditId, jobData).then(function() {
@@ -7614,7 +7616,7 @@ function orderNumberPrefix(settings, code, when) {
                 }
 
                 savePromise
-                    .then(function() {
+                    .then(function(createdJob) {
                         closeModal();
                         // Background work — do not block UI
                         // The price list is only changed on purpose ("Update price list" on an item, or Settings > Price list).
@@ -7628,6 +7630,10 @@ function orderNumberPrefix(settings, code, when) {
                             typeof getJobs === 'function' ? getJobs().then(function(jobs) {
                                 jobsData = jobs || [];
                                 renderAll();
+                                if (wasFirstJob && createdJob && createdJob.id && typeof showFirstJobCelebration === 'function') {
+                                    localStorage.setItem('cc_first_job_celebrated', '1');
+                                    showFirstJobCelebration(createdJob);
+                                }
                             }) : Promise.resolve()
                         ]).catch(function() {
                             try { renderAll(); } catch (e) {}
@@ -9496,4 +9502,117 @@ function orderNumberPrefix(settings, code, when) {
                     });
                 }
             }, 80);
+        }
+
+
+        // ─── FIRST-JOB FAST-START & CELEBRATION FLOW ───────────────────
+        function updateFirstJobCard(jobs) {
+            var card = document.getElementById('firstJobCard');
+            if (!card) return;
+            var hasAny = Array.isArray(jobs) && jobs.some(function(j) {
+                return String((j && j.status) || '').toLowerCase() !== 'void';
+            });
+            var dismissed = false;
+            try { dismissed = !!localStorage.getItem('cc_first_job_dismissed'); } catch (e) {}
+            card.hidden = hasAny || dismissed;
+            ['cleaning', 'laundry', 'auto'].forEach(function(m) {
+                var btn = document.getElementById('fjMode-' + m);
+                if (btn) btn.classList.toggle('active', currentServiceType === m);
+            });
+        }
+
+        function dismissFirstJobCard() {
+            try { localStorage.setItem('cc_first_job_dismissed', '1'); } catch (e) {}
+            var card = document.getElementById('firstJobCard');
+            if (card) card.hidden = true;
+        }
+
+        function seedStarterPricesIfEmpty(mode) {
+            if (!actorHasPerm('manage_settings')) return Promise.resolve();
+            if (mode === 'auto') {
+                return loadAutoPriceList().then(function(data) {
+                    if (data && Array.isArray(data.items) && data.items.length > 0) return;
+                    var starter = (data && data.starter && data.starter.length) ? data.starter : [
+                        { id: 'auto_basic_wash', name: 'Basic Wash', prices: { sedan: 2500, suv: 3500, truck: 4500, van_bus: 5000, bike: 1000 } },
+                        { id: 'auto_full_wash', name: 'Full Wash', prices: { sedan: 4000, suv: 5500, truck: 7000, van_bus: 8000, bike: 1500 } },
+                        { id: 'auto_interior_detail', name: 'Interior Detail', prices: { sedan: 12000, suv: 16000, truck: 18000, van_bus: 22000 } },
+                        { id: 'auto_engine_wash', name: 'Engine Wash', prices: { sedan: 3500, suv: 4500, truck: 5500, van_bus: 6000 } }
+                    ];
+                    return fetch(API_URL + '/auto-price-list', {
+                        method: 'PUT',
+                        headers: getHeaders(),
+                        body: JSON.stringify({ items: starter })
+                    }).then(function(r) { return r.ok ? r.json() : null; }).then(function(saved) {
+                        if (saved && saved.items) { autoPriceList.items = saved.items; autoPriceList.loaded = true; }
+                    }).catch(function() {});
+                });
+            }
+            if (mode === 'laundry') {
+                return loadPriceList().then(function() {
+                    if (priceList && Array.isArray(priceList.items) && priceList.items.length > 0) return;
+                    var starter = [
+                        { id: 'st_shirt', name: 'Shirt', category: 'Tops', prices: { wash_fold: 600, wash_iron: 1000, dry_cleaning: 1500, iron_only: 500 } },
+                        { id: 'st_trouser', name: 'Trouser / Jeans', category: 'Bottoms', prices: { wash_fold: 700, wash_iron: 1200, dry_cleaning: 1500, iron_only: 600 } },
+                        { id: 'st_native', name: 'Native / Kaftan', category: 'Native wear', prices: { wash_iron: 2000, dry_cleaning: 2500, iron_only: 1000 } },
+                        { id: 'st_agbada', name: 'Agbada (Complete)', category: 'Native wear', prices: { dry_cleaning: 4000, wash_iron: 3500 } },
+                        { id: 'st_duvet', name: 'Duvet', category: 'Home & bedding', prices: { wash_fold: 3500, dry_cleaning: 4500 } },
+                        { id: 'st_suit', name: 'Suit (2-piece)', category: 'Suits & formal', prices: { dry_cleaning: 3500, iron_only: 1500 } }
+                    ];
+                    return fetch(API_URL + '/price-list', {
+                        method: 'PUT',
+                        headers: getHeaders(),
+                        body: JSON.stringify(starter)
+                    }).then(function(r) { return r.ok ? r.json() : null; }).then(function(saved) {
+                        if (saved && saved.items) { priceList.items = saved.items; priceList.persisted = true; }
+                    }).catch(function() {});
+                });
+            }
+            return Promise.resolve();
+        }
+
+        function selectFirstJobMode(mode) {
+            if (typeof setServiceType === 'function') setServiceType(mode);
+            ['cleaning', 'laundry', 'auto'].forEach(function(m) {
+                var btn = document.getElementById('fjMode-' + m);
+                if (btn) btn.classList.toggle('active', m === mode);
+            });
+            seedStarterPricesIfEmpty(mode);
+        }
+
+        function startFirstJobFlow() {
+            var mode = currentServiceType || 'cleaning';
+            seedStarterPricesIfEmpty(mode).then(function() {
+                openModal('job');
+            });
+        }
+
+        function showFirstJobCelebration(job) {
+            var old = document.getElementById('firstJobCelebrateOverlay');
+            if (old) old.remove();
+            var jid = escJsAttr(job.id);
+            var mode = getJobMode(job);
+            var ov = document.createElement('div');
+            ov.id = 'firstJobCelebrateOverlay';
+            ov.className = 'modal-overlay active';
+            ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:460px;">' +
+                '<div class="modal-header"><h3>🎉 First Job Logged!</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove()">×</button></div>' +
+                '<div style="padding:18px 20px;">' +
+                '<p style="margin:0 0 12px;font-size:14px;color:var(--ink-soft);line-height:1.5;">' +
+                '<strong>' + opsEsc(job.client || 'Customer') + '</strong> · ' + formatMoneyExact(job.amount || 0) +
+                (job.order_number ? ' · <code>' + opsEsc(job.order_number) + '</code>' : '') +
+                (job.pickup_code ? '<br>Pickup code: <span class="pickup-chip">🔑 ' + opsEsc(job.pickup_code) + '</span>' : '') +
+                '</p>' +
+                '<div style="display:grid;gap:8px;margin-bottom:16px;">' +
+                '<button type="button" class="btn btn-whatsapp" style="width:100%;justify-content:center;" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove();shareJobReceipt(\'' + jid + '\')">💬 Send Receipt on WhatsApp</button>' +
+                '<button type="button" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove();' + (mode === 'laundry' ? 'printGarmentTags' : 'printJobReceipt') + '(\'' + jid + '\')">' + (mode === 'laundry' ? '🏷️ View QR Garment Tags' : '🖨️ Preview Printable Receipt') + '</button>' +
+                '</div>' +
+                '<div style="border-top:1px solid var(--border);padding-top:12px;font-size:12px;color:var(--slate);display:flex;flex-direction:column;gap:6px;">' +
+                '<strong style="color:var(--ink);">Recommended next steps:</strong>' +
+                '<button type="button" class="btn btn-outline btn-sm" style="justify-content:flex-start;" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove();openPriceImportModal()">📥 Import your real price list (text, photo or PDF)</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" style="justify-content:flex-start;" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove();switchTab(\'settings\');setTimeout(function(){switchSettingsPanel(\'orders\');},60);">🔐 Set your Owner PIN to protect cash &amp; voids</button>' +
+                '</div></div></div>';
+            document.body.appendChild(ov);
         }

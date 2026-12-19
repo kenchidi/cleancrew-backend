@@ -5351,3 +5351,17 @@ body.dark .pickup-chip{background:rgba(56,189,248,.16);color:#7DD3FC}
 .assist-form input{flex:1;min-width:0;border:1.5px solid var(--border);border-radius:10px;padding:7px 10px;font-size:13px;font-family:inherit;background:var(--surface);color:var(--ink)}
 body.dark #crewAssistantPanel,body.dark .assist-chips,body.dark .assist-form{background:var(--white);border-color:var(--border)}
 body.dark .assist-msg.bot{background:var(--surface);color:var(--ink);border-color:var(--border)}
+
+/* First-Job Fast-Start Welcome Card */
+.first-job-card{background:linear-gradient(135deg,#0B1526 0%,#12346B 100%);color:#fff;border-radius:18px;padding:20px 22px;margin-bottom:16px;box-shadow:0 14px 32px rgba(11,21,38,.18);border:1px solid rgba(96,165,250,.28)}
+.fj-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.fj-badge{display:inline-block;background:rgba(255,212,92,.18);color:#FFD45C;font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;margin-bottom:8px;letter-spacing:.02em}
+.first-job-card h3{margin:0 0 4px;font-size:18px;font-weight:800;color:#fff}
+.first-job-card p{margin:0;font-size:13px;color:#CBD5E1;line-height:1.45}
+.fj-dismiss{background:rgba(255,255,255,.12);border:0;color:#fff;width:28px;height:28px;border-radius:50%;font-size:16px;cursor:pointer;flex-shrink:0}
+.fj-modes{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0}
+.fj-modes button{border:1.5px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);color:#fff;border-radius:12px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .15s}
+.fj-modes button.active,.fj-modes button:hover{background:#fff;color:#0B1526;border-color:#fff}
+.fj-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.fj-cta{background:#FFD45C !important;color:#0B1526 !important;border:0 !important;font-weight:800 !important}
+.fj-hint{font-size:12px;color:#CBD5E1}
