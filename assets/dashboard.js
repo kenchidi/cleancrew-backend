@@ -1359,7 +1359,7 @@
                 html += '<p class="pc-step-label">Step 1 of 4</p><p class="pc-title">What are you pricing?</p><div class="pc-chips">';
                 var services = laundry
                     ? ['Wash & fold', 'Wash & iron', 'Dry clean', 'Duvet / bulky', 'Commercial laundry', 'Other']
-                    : ['Standard Cleaning', 'Deep Cleaning', 'Move-in / Move-out', 'Office Cleaning', 'Post-Construction', 'Airbnb / Short-let', 'Fumigation', 'Other'];
+                    : ['Standard Cleaning', 'Deep Cleaning', 'Move-in / Move-out', 'Office Cleaning', 'Post-Construction', 'Airbnb / Short-let', 'After-Party / Event', 'Sofa / Upholstery', 'Carpet & Rug', 'Floor Polishing', 'Pressure Washing', 'Water Tank / Pool', 'Fumigation', 'Other'];
                 services.forEach(function(s) {
                     html += '<button type="button" class="pc-chip' + (pcState.service === s ? ' selected' : '') + '" onclick="pcState.service=\'' + s.replace(/'/g, "\\'") + '\';renderPricingCoach()">' + s + '</button>';
                 });
@@ -7288,8 +7288,28 @@ function orderNumberPrefix(settings, code, when) {
                     ? '<option>Wash & Fold</option><option>Wash & Iron</option><option>Dry Cleaning</option><option>Iron Only</option><option>Commercial Laundry</option>'
                     : (cur === 'auto'
                     ? '<option>Basic Wash</option><option>Full Wash</option><option>Interior Detail</option><option>Full Detail</option><option>Engine Wash</option><option>Custom Package</option>'
-                    : '<optgroup label="Cleaning"><option>Home Cleaning</option><option>Office Cleaning</option><option>Deep Cleaning</option><option>Post-Construction</option><option>Move In/Out</option></optgroup>' +
-                      '<optgroup label="Fumigation"><option>Residential fumigation</option><option>Office / commercial fumigation</option><option>Bed bug treatment</option><option>Termite treatment</option><option>General pest control</option><option>Fogging</option></optgroup>');
+                    : '<optgroup label="Residential &amp; Commercial">' +
+                      '<option>Home Cleaning</option><option>Office Cleaning</option><option>Deep Cleaning</option>' +
+                      '<option>Post-Construction</option><option>Post-Renovation Cleaning</option><option>Move In/Out</option>' +
+                      '<option>Airbnb / Short-let Turnover</option><option>After-Party / Event Cleaning</option>' +
+                      '<option>Commercial / Industrial Cleaning</option><option>Janitorial / Retainer Cleaning</option>' +
+                      '</optgroup>' +
+                      '<optgroup label="Upholstery &amp; Soft Furnishings">' +
+                      '<option>Sofa / Upholstery Cleaning</option><option>Carpet &amp; Rug Cleaning</option>' +
+                      '<option>Mattress Cleaning</option><option>Curtain &amp; Blinds Cleaning</option>' +
+                      '</optgroup>' +
+                      '<optgroup label="Exterior &amp; Specialty">' +
+                      '<option>Window &amp; Glass Cleaning</option><option>Floor Polishing / Marble Restoration</option>' +
+                      '<option>Compound / Interlock Pressure Washing</option><option>Water Tank Cleaning</option>' +
+                      '<option>Swimming Pool Cleaning</option><option>Kitchen &amp; Hood Degreasing</option>' +
+                      '<option>Disinfection / Sanitization</option>' +
+                      '</optgroup>' +
+                      '<optgroup label="Fumigation &amp; Pest Control">' +
+                      '<option>Residential fumigation</option><option>Office / commercial fumigation</option>' +
+                      '<option>Bed bug treatment</option><option>Termite treatment</option>' +
+                      '<option>General pest control</option><option>Fogging</option>' +
+                      '</optgroup>' +
+                      '<option>Custom / Other Cleaning</option>');
 
                 var modeExtra = '';
                 var modeOptional = '';
