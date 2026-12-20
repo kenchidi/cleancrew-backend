@@ -269,8 +269,8 @@
             <h1>Welcome back</h1>
             <div class="sub" id="statusMessage">Log in to run your cleaning, laundry or auto business.</div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px;background:rgba(11,21,38,0.05);padding:4px;border-radius:12px;">
-                <button type="button" id="tabOwnerLogin" onclick="setLoginMode('owner')" style="padding:8px 10px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,0.08);">Owner Login</button>
-                <button type="button" id="tabStaffLogin" onclick="setLoginMode('staff')" style="padding:8px 10px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:transparent;color:var(--slate);">Staff Login</button>
+                <button type="button" id="tabOwnerLogin" onclick="setLoginMode('owner')" style="padding:11px 10px;min-height:42px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,0.08);">Owner Login</button>
+                <button type="button" id="tabStaffLogin" onclick="setLoginMode('staff')" style="padding:11px 10px;min-height:42px;border:none;border-radius:9px;font-weight:700;font-size:13px;cursor:pointer;background:transparent;color:var(--slate);">Staff Login</button>
             </div>
             <div class="error-msg" id="errorMsg"></div>
             <div class="success-msg" id="successMsg"></div>
@@ -294,7 +294,7 @@
             <form id="staffLoginForm" style="display:none;">
                 <div class="form-group">
                     <label for="staffShop">Shop Code or Owner Email</label>
-                    <input type="text" id="staffShop" placeholder="e.g. CC-4F8A21 or owner@shop.com" required autocomplete="off"/>
+                    <input type="text" id="staffShop" placeholder="CC-4F8A21 or owner@email.com" required autocomplete="off"/>
                 </div>
                 <div class="form-group">
                     <label for="staffIdentifier">Your Name or Phone</label>

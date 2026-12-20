@@ -5310,14 +5310,18 @@ body:not(.mode-auto) .only-auto{display:none !important}
 
 /* Mobile card layout for data tables (< 768px) */
 @media(max-width:768px){
-.table-wrap{overflow:visible}
-.table-wrap table,.table-wrap thead,.table-wrap tbody,.table-wrap th,.table-wrap td,.table-wrap tr{display:block;width:100%}
-.table-wrap thead{display:none}
+.table-wrap{overflow:visible !important;mask-image:none !important;-webkit-mask-image:none !important}
+.table-wrap::before,.table-wrap::after{display:none !important}
+.table-wrap table,.table-wrap thead,.table-wrap tbody,.table-wrap th,.table-wrap td,.table-wrap tr{display:block !important;width:100% !important;min-width:0 !important;max-width:100% !important;box-sizing:border-box !important}
+.table-wrap thead{display:none !important}
 .table-wrap tbody tr{border:1px solid var(--border);border-radius:14px;padding:12px 14px;margin-bottom:10px;background:var(--white);box-shadow:var(--shadow-sm)}
-.table-wrap tbody td{border:0 !important;padding:3px 0 !important;text-align:left !important;white-space:normal !important}
-.table-wrap tbody td:first-child{display:none}
-.table-wrap tbody td:last-child{margin-top:8px;padding-top:8px !important;border-top:1px solid var(--border) !important}
-.table-wrap .job-actions,.table-wrap .table-actions{justify-content:flex-start;flex-wrap:wrap;gap:6px}
+.table-wrap tbody td{border:0 !important;padding:4px 0 !important;text-align:left !important;white-space:normal !important}
+.table-wrap tbody td:first-child{display:none !important}
+.table-wrap tbody td[data-label]{display:flex !important;justify-content:space-between;align-items:center;gap:10px}
+.table-wrap tbody td[data-label]::before{content:attr(data-label);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--slate);flex-shrink:0}
+.table-wrap tbody td:last-child{margin-top:8px;padding-top:10px !important;border-top:1px solid var(--border) !important}
+.table-wrap .job-actions,.table-wrap .job-actions-primary,.table-wrap .table-actions{display:flex !important;justify-content:flex-start !important;flex-wrap:wrap !important;gap:8px !important;width:100% !important}
+.btn-sm{min-height:36px !important;padding:7px 12px !important}
 }
 /* Full-width bottom sheet modals on phones (< 640px) */
 @media(max-width:640px){
@@ -5326,10 +5330,11 @@ body:not(.mode-auto) .only-auto{display:none !important}
 .modal-overlay .modal-header{position:sticky;top:0;z-index:5;background:var(--white);border-bottom:1px solid var(--border)}
 }
 /* Consistent dark-mode surface & contrast */
-body.dark .modal-card,body.dark .modal,body.dark .photo-upload-box,body.dark .ex-group,body.dark .controls-stat{background:var(--white);border-color:var(--border);color:var(--ink)}
-body.dark .client-ac-list{background:var(--white);border-color:var(--border)}
-body.dark .client-ac-item:hover{background:var(--surface)}
-body.dark .pickup-chip{background:rgba(56,189,248,.16);color:#7DD3FC}
+html[data-theme="dark"] .work-cal-card,html[data-theme="dark"] .rev-chart-card,html[data-theme="dark"] .modal-card,html[data-theme="dark"] .modal,html[data-theme="dark"] .photo-upload-box,html[data-theme="dark"] .ex-group,html[data-theme="dark"] .controls-stat,html[data-theme="dark"] #crewAssistantPanel,html[data-theme="dark"] .assist-chips,html[data-theme="dark"] .assist-form,body.dark .work-cal-card,body.dark .modal-card,body.dark .modal,body.dark .photo-upload-box,body.dark .ex-group,body.dark .controls-stat{background:var(--white) !important;border-color:var(--border) !important;color:var(--ink) !important}
+html[data-theme="dark"] .client-ac-list,body.dark .client-ac-list{background:var(--white) !important;border-color:var(--border) !important}
+html[data-theme="dark"] .client-ac-item:hover,body.dark .client-ac-item:hover{background:var(--surface) !important}
+html[data-theme="dark"] .assist-msg.bot,body.dark .assist-msg.bot{background:var(--surface) !important;color:var(--ink) !important;border-color:var(--border) !important}
+html[data-theme="dark"] .pickup-chip,body.dark .pickup-chip{background:rgba(56,189,248,.16) !important;color:#7DD3FC !important}
 
 /* Crew Assistant floating widget */
 #crewAssistantFab{position:fixed;right:18px;bottom:18px;z-index:85;border:0;border-radius:999px;padding:11px 18px;background:linear-gradient(135deg,#2E7DE8 0%,#0F4FA8 100%);color:#fff;font-family:inherit;font-size:13px;font-weight:800;box-shadow:0 10px 26px rgba(15,79,168,.35);cursor:pointer;display:flex;align-items:center;gap:6px}

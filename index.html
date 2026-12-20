@@ -140,7 +140,9 @@ footer nav{height:auto;gap:20px}
  .stick{display:flex;position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0));z-index:60;gap:8px}
  .stick .btn{flex:1;box-shadow:0 14px 30px -8px rgba(11,31,63,.45)}
  .stick .btn-o{flex:0 0 auto}
+ .mob-login-item{display:block}
 }
+@media(min-width:861px){.mob-login-item{display:none}}
 @media(max-width:520px){.steps{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
@@ -149,7 +151,7 @@ footer nav{height:auto;gap:20px}
 <header>
  <div class="wrap"><nav aria-label="Main">
   <a class="logo" href="index.html">CleanCrew</a>
-  <ul><li><a href="#how">How it works</a></li><li><a href="#features">Features</a></li><li><a href="#profit">Profit</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li></ul>
+  <ul><li><a href="#how">How it works</a></li><li><a href="#features">Features</a></li><li><a href="#profit">Profit</a></li><li><a href="#pricing">Pricing</a></li><li><a href="#faq">FAQ</a></li><li class="mob-login-item"><a href="login.html">Log in</a></li></ul>
   <a class="nl" href="login.html">Log in</a>
   <a class="btn btn-p" href="signup.html">Start free</a>
   <button class="mb" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>

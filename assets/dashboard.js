@@ -3268,9 +3268,9 @@ async function shareInvoiceWhatsApp(id) {
                             '<td><div style="display:flex;align-items:center;gap:10px;">' + thumb + '<div><strong>' + (it.name || 'Item') + '</strong>' +
                             (low ? ' <span style="color:var(--red);font-size:11px;">Low stock</span>' : '') +
                             '</div></div></td>' +
-                            '<td>' + (it.category || '—') + '</td>' +
-                            '<td>' + qty + '</td>' +
-                            '<td>' + min + '</td>' +
+                            '<td data-label="Category">' + (it.category || '—') + '</td>' +
+                            '<td data-label="In stock">' + qty + '</td>' +
+                            '<td data-label="Min stock">' + min + '</td>' +
                             '<td><div class="table-actions">' +
                             '<button type="button" class="btn btn-outline btn-sm inv-inc">+</button>' +
                             '<button type="button" class="btn btn-outline btn-sm inv-dec">−</button>' +
@@ -4914,11 +4914,11 @@ async function shareInvoiceWhatsApp(id) {
                         return '<tr>' +
                             '<td>' + (i + 1) + '</td>' +
                             '<td><strong>' + (s.name || '') + '</strong></td>' +
-                            '<td>' + (s.phone || 'N/A') + '</td>' +
-                            '<td>' + (s.role || 'Cleaner') + '</td>' +
-                            '<td>' + roleBadge + '</td>' +
-                            '<td>' + loginBadge + '</td>' +
-                            '<td><button type="button" class="btn btn-outline btn-sm" title="View assigned jobs" onclick="openStaffJobs(\'' + escJsAttr(s.id) + '\', \'' + escJsAttr(s.name || '') + '\')">' + count + '</button></td>' +
+                            '<td data-label="Phone">' + (s.phone || 'N/A') + '</td>' +
+                            '<td data-label="Role">' + (s.role || 'Cleaner') + '</td>' +
+                            '<td data-label="Access">' + roleBadge + '</td>' +
+                            '<td data-label="Login">' + loginBadge + '</td>' +
+                            '<td data-label="Jobs assigned"><button type="button" class="btn btn-outline btn-sm" title="View assigned jobs" onclick="openStaffJobs(\'' + escJsAttr(s.id) + '\', \'' + escJsAttr(s.name || '') + '\')">' + count + '</button></td>' +
                             '<td><div class="job-actions" onclick="event.stopPropagation()">' +
                             '<div class="job-actions-primary">' +
                             '<button type="button" class="btn btn-outline btn-sm" onclick="openEditStaffAccess(\'' + escJsAttr(s.id) + '\')">PIN / Role</button>' +
@@ -5220,10 +5220,10 @@ async function shareInvoiceWhatsApp(id) {
                         return '<tr>' +
                             '<td>' + (i + 1) + '</td>' +
                             '<td><strong>' + (inv.number || inv.invoice_numb || 'N/A') + '</strong><br>' + pdfStatus + '</td>' +
-                            '<td>' + (inv.client || 'N/A') + '</td>' +
-                            '<td><strong>' + formatMoney(amountDue) + '</strong>' + paidLabel + voidLabel + '</td>' +
-                            '<td><span style="padding:2px 10px;border-radius:100px;font-size:10px;font-weight:700;' + statusColor + '">' + status + '</span></td>' +
-                            '<td>' + date + '</td>' +
+                            '<td data-label="Client">' + (inv.client || 'N/A') + '</td>' +
+                            '<td data-label="Amount"><span><strong>' + formatMoney(amountDue) + '</strong>' + paidLabel + voidLabel + '</span></td>' +
+                            '<td data-label="Status"><span style="padding:2px 10px;border-radius:100px;font-size:10px;font-weight:700;' + statusColor + '">' + status + '</span></td>' +
+                            '<td data-label="Date">' + date + '</td>' +
                             '<td>' + actions + '</td>' +
                             '</tr>';
                     }).join('');
