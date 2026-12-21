@@ -90,6 +90,22 @@ function createAssistantRouter(deps = {}) {
 
             debtors.sort((a, b) => b.balance - a.balance);
 
+            const missingTools = [];
+            activeJobs.forEach((j) => {
+                const list = Array.isArray(j.tool_checklist) ? j.tool_checklist : [];
+                const missing = list.filter((it) => it && it.missing && !it.returned);
+                if (missing.length) {
+                    missingTools.push({
+                        job_id: j.id,
+                        client: j.client || 'Customer',
+                        phone: j.phone || '',
+                        date: j.date || '',
+                        tools: missing.map((it) => ({ name: it.name, qty: Number(it.qty) || 1, note: it.note || '' })),
+                        count: missing.length
+                    });
+                }
+            });
+
             const summary = {
                 date: today,
                 role: req.actor ? req.actor.accessRole : 'owner',
@@ -97,6 +113,8 @@ function createAssistantRouter(deps = {}) {
                 jobs_open: pendingJobs.length,
                 unpaid_count: debtors.length,
                 top_debtors: debtors.slice(0, 5),
+                missing_tools_count: missingTools.reduce((s, x) => s + x.count, 0),
+                missing_tools: missingTools.slice(0, 5),
                 revenue_visible: canSeeRevenue
             };
 

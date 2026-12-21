@@ -54,6 +54,31 @@ function sanitizePhotoList(list) {
         .slice(0, 4);
 }
 
+function sanitizeToolChecklist(list) {
+    if (!Array.isArray(list)) return [];
+    return list
+        .filter((it) => it && typeof it === 'object')
+        .map((it, idx) => {
+            const name = String(it.name || '').trim().slice(0, 80);
+            if (!name) return null;
+            const qtyRaw = Number(it.qty);
+            const qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? Math.min(99, Math.round(qtyRaw)) : 1;
+            const returned = !!it.returned;
+            const missing = !returned && !!it.missing;
+            return {
+                id: String(it.id || ('t_' + (idx + 1))).slice(0, 40),
+                name,
+                qty,
+                packed: it.packed !== undefined ? !!it.packed : true,
+                returned,
+                missing,
+                note: String(it.note || '').trim().slice(0, 160)
+            };
+        })
+        .filter(Boolean)
+        .slice(0, 40);
+}
+
 function createJobsRouter(deps = {}) {
     const router = express.Router();
     const db = deps.db || supabase;
@@ -317,7 +342,8 @@ function createJobsRouter(deps = {}) {
                 location: (req.body.location || '').toString().trim() || null,
                 pickup_code: pickupCode,
                 before_photos: req.body.before_photos ? sanitizePhotoList(req.body.before_photos) : undefined,
-                after_photos: req.body.after_photos ? sanitizePhotoList(req.body.after_photos) : undefined
+                after_photos: req.body.after_photos ? sanitizePhotoList(req.body.after_photos) : undefined,
+                tool_checklist: Array.isArray(req.body.tool_checklist) ? sanitizeToolChecklist(req.body.tool_checklist) : undefined
             };
 
             if (mode === 'laundry' && precomputedPricing) {
@@ -502,7 +528,8 @@ function createJobsRouter(deps = {}) {
                 'status', 'client', 'service', 'amount', 'date', 'notes', 'mode',
                 'service_type', 'items', 'rooms', 'property_size', 'phone', 'address',
                 'staff_cost', 'materials_cost', 'other_cost', 'location_id', 'location',
-                'collected_at', 'collection_override', 'before_photos', 'after_photos'
+                'collected_at', 'collection_override', 'before_photos', 'after_photos',
+                'tool_checklist'
             ];
             const patch = {};
             allowed.forEach((key) => {
@@ -510,6 +537,7 @@ function createJobsRouter(deps = {}) {
             });
             if (patch.before_photos !== undefined) patch.before_photos = sanitizePhotoList(patch.before_photos);
             if (patch.after_photos !== undefined) patch.after_photos = sanitizePhotoList(patch.after_photos);
+            if (patch.tool_checklist !== undefined) patch.tool_checklist = sanitizeToolChecklist(patch.tool_checklist);
             if (patch.phone !== undefined) patch.phone = cleanPhoneValue(patch.phone);
             if (patch.location_id === '' || patch.location_id === undefined) delete patch.location_id;
             if (req.body.location_id === '' || req.body.location_id === null) patch.location_id = null;
@@ -631,7 +659,7 @@ function createJobsRouter(deps = {}) {
                 jobId,
                 userId,
                 patch,
-                ['collected_at', 'collection_override', 'before_photos', 'after_photos'],
+                ['collected_at', 'collection_override', 'before_photos', 'after_photos', 'tool_checklist'],
                 db
             );
             if (error) throw error;
@@ -657,6 +685,25 @@ function createJobsRouter(deps = {}) {
                     pinApproved: discountPinApproved,
                     actorLabel: getActorLabel(req)
                 }, db);
+            }
+            if (Array.isArray(patch.tool_checklist)) {
+                const missingNow = patch.tool_checklist.filter((it) => it && it.missing);
+                const prevMissingCount = Array.isArray(prev.tool_checklist)
+                    ? prev.tool_checklist.filter((it) => it && it.missing).length
+                    : 0;
+                if (missingNow.length > 0 && missingNow.length !== prevMissingCount) {
+                    const names = missingNow.map((it) => it.qty > 1 ? `${it.name} (x${it.qty})` : it.name).join(', ');
+                    await recordAuditLog({
+                        userId,
+                        entityType: 'job',
+                        entityId: jobId,
+                        action: 'tool_missing',
+                        reason: `Missing tool(s) after job: ${names}`,
+                        afterData: { client: data.client || prev.client, missing_tools: missingNow },
+                        pinApproved: false,
+                        actorLabel: getActorLabel(req)
+                    }, db);
+                }
             }
             if (patch.pricing && effectiveDiscountPct(patch.pricing) > biz.controls.max_discount_pct) {
                 await recordAuditLog({

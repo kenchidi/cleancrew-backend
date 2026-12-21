@@ -1721,6 +1721,7 @@
             if (job.owner_pin) payload.owner_pin = job.owner_pin;
             if (Array.isArray(job.before_photos) && job.before_photos.length) payload.before_photos = job.before_photos;
             if (Array.isArray(job.after_photos) && job.after_photos.length) payload.after_photos = job.after_photos;
+            if (Array.isArray(job.tool_checklist) && job.tool_checklist.length) payload.tool_checklist = job.tool_checklist;
 
             return apiFetch('/jobs', {
                     method: 'POST',
@@ -4431,6 +4432,7 @@ async function shareInvoiceWhatsApp(id) {
                     paySummaryHtml + pickupBadge + jobPricingDetailHtml(j) +
                     (extra ? '<div class="full"><div class="job-detail-label">' + (mode === 'laundry' ? 'Items' : 'Property') + '</div><div class="job-detail-value">' + extra + '</div></div>' : '') +
                     photosHtml +
+                    buildJobToolChecklistDetailHtml(j) +
                     voidNoteHtml +
                     '<div class="full"><div class="job-detail-label">Notes</div>' +
                     '<div class="job-notes-box' + (hasNotes ? '' : ' empty') + '">' + notesText.replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div></div>' +
@@ -4625,11 +4627,12 @@ async function shareInvoiceWhatsApp(id) {
                     var detail = jobDetailLine(j);
                     var hasNotes = j.notes && String(j.notes).trim() && String(j.notes).trim().toLowerCase() !== 'none';
                     var noteIcon = hasNotes ? '<span class="note-pill" title="Has notes">📝 Note</span>' : '';
+                    var toolBadge = typeof jobToolBadgeHtml === 'function' ? jobToolBadgeHtml(j) : '';
                     var primary = jobPrimaryBtn(j);
                     var moreItems = jobMoreMenu(j);
                     return '<tr class="job-row" onclick="openJobDetail(\'' + j.id + '\')">' +
                         '<td>' + (i + 1) + '</td>' +
-                        '<td><strong>' + j.client + '</strong>' + noteIcon +
+                        '<td><strong>' + j.client + '</strong>' + noteIcon + toolBadge +
                         '<br><span style="font-size:11px;color:var(--slate);">' + (j.phone || '') + '</span>' + jobOrderTag(j) + '</td>' +
                         '<td>' + shortService(j.service) +
                         (detail ? '<br><span style="font-size:11px;color:var(--slate);">' + detail + '</span>' : '') +
@@ -4654,13 +4657,14 @@ async function shareInvoiceWhatsApp(id) {
                     var detail = jobDetailLine(j);
                     var hasNotes = j.notes && String(j.notes).trim() && String(j.notes).trim().toLowerCase() !== 'none';
                     var noteIcon = hasNotes ? '<span class="note-pill" title="Has notes">📝 Note</span>' : '';
+                    var toolBadge = typeof jobToolBadgeHtml === 'function' ? jobToolBadgeHtml(j) : '';
                     var primary = jobPrimaryBtn(j);
                     var moreItems = jobMoreMenu(j);
                     var statusCls = 'status-pill status-' + String(j.status || '').replace(/\\s+/g, '-');
                     var statusTxt = String(j.status || '').replace(/-/g, ' ');
                     return '<div class="job-card" onclick="openJobDetail(\'' + j.id + '\')">' +
                         '<div class="job-card-top">' +
-                        '<div><div class="job-card-client">' + (j.client || 'Client') + noteIcon + '</div>' +
+                        '<div><div class="job-card-client">' + (j.client || 'Client') + noteIcon + toolBadge + '</div>' +
                         (j.phone ? '<div class="job-card-phone">' + j.phone + '</div>' : '') + (jobOrderNo(j) ? '<div class="job-orderno">#' + opsEsc(jobOrderNo(j)) + '</div>' : '') +
                         '</div>' +
                         '<span class="' + statusCls + '">' + statusTxt + '</span>' +
@@ -5291,7 +5295,17 @@ async function shareInvoiceWhatsApp(id) {
         // ─── ──────────────────────────────────────────────────────
         // ─── ACTIONS ──────────────────────────────────────────────
         // ─── ──────────────────────────────────────────────────────
-        function updateJobStatus(id, status) {
+        function updateJobStatus(id, status, opts) {
+            if (status === 'completed' && !(opts && opts.skipToolCheck)) {
+                var jCheck = typeof findJobById === 'function' ? findJobById(id) : null;
+                var jMode = jCheck && typeof getJobMode === 'function' ? getJobMode(jCheck) : currentServiceType;
+                var tools = jCheck && Array.isArray(jCheck.tool_checklist) ? jCheck.tool_checklist : [];
+                var unchecked = tools.filter(function(it) { return it && !it.returned && !it.missing; });
+                if (jMode === 'cleaning' && tools.length > 0 && unchecked.length > 0 && typeof openToolReturnCheckModal === 'function') {
+                    openToolReturnCheckModal(id, true);
+                    return;
+                }
+            }
             updateJob(id, { status: status })
                 .then(function() {
                     var jPre = typeof findJobById === 'function' ? findJobById(id) : null;
@@ -7169,10 +7183,12 @@ function orderNumberPrefix(settings, code, when) {
                 populateJobFormFromJob(j);
                 window._jobBeforePhotos = Array.isArray(j.before_photos) ? j.before_photos.slice(0, 4) : [];
                 window._jobAfterPhotos = Array.isArray(j.after_photos) ? j.after_photos.slice(0, 4) : [];
+                window._jobToolChecklist = Array.isArray(j.tool_checklist) ? j.tool_checklist.map(function(x) { return Object.assign({}, x); }) : [];
                 if (typeof renderJobPhotoGrid === 'function') {
                     renderJobPhotoGrid('before');
                     renderJobPhotoGrid('after');
                 }
+                if (typeof renderJobToolChecklistEditor === 'function') renderJobToolChecklistEditor();
                 var svc = document.getElementById('jService');
                 if (svc && (!j.service || j.service === 'Quick capture')) {
                     // leave first real option selected
@@ -7357,6 +7373,9 @@ function orderNumberPrefix(settings, code, when) {
                     '<div class="form-group"><label>' + (currentServiceType === 'laundry' ? 'Subtotal' : 'Amount') + ' (' + sym + ') *</label><input type="number" id="jAmount" required min="0" step="0.01" /></div>' +
                     '<div class="form-group"><label>Date *</label><input type="date" id="jDate" required /></div>' +
                     '<div class="form-group"><label>Status</label><select id="jStatus"><option value="pending">Pending</option><option value="in-progress">In Progress</option><option value="completed">Completed</option></select></div>' +
+                    (currentServiceType === 'cleaning'
+                        ? '<details class="job-extra full-width" id="jToolsDetails"><summary><span class="jm-title">🧰 Tools &amp; Kit to pack</span><span class="jm-sub" id="jToolsSummary">Optional</span></summary><div id="jToolsBox" class="tool-editor-box"></div></details>'
+                        : '') +
                     '<details class="job-extra full-width" id="jMoreDetails"><summary><span class="jm-title">More details</span><span class="jm-sub">Optional</span></summary>' +
                     '<div class="job-extra-grid">' +
                     '<div class="form-group"><label>Branch</label><select id="jLocationId">' + locHtml + '</select></div>' +
@@ -7377,10 +7396,12 @@ function orderNumberPrefix(settings, code, when) {
 
                 window._jobBeforePhotos = [];
                 window._jobAfterPhotos = [];
+                window._jobToolChecklist = [];
                 if (typeof renderJobPhotoGrid === 'function') {
                     renderJobPhotoGrid('before');
                     renderJobPhotoGrid('after');
                 }
+                if (typeof renderJobToolChecklistEditor === 'function') renderJobToolChecklistEditor();
 
                 try {
                     var jd = document.getElementById('jDate');
@@ -7610,6 +7631,9 @@ function orderNumberPrefix(settings, code, when) {
                 jobData.staff_assignments = staffAssignments;
                 if (Array.isArray(window._jobBeforePhotos)) jobData.before_photos = window._jobBeforePhotos.slice(0, 4);
                 if (Array.isArray(window._jobAfterPhotos)) jobData.after_photos = window._jobAfterPhotos.slice(0, 4);
+                if (Array.isArray(window._jobToolChecklist) && (currentServiceType === 'cleaning' || window._jobToolChecklist.length)) {
+                    jobData.tool_checklist = window._jobToolChecklist;
+                }
 
                 var wasFirstJob = (modalType !== 'editJob') && (!jobsData || jobsData.length === 0) && !localStorage.getItem('cc_first_job_celebrated');
                 var savePromise;
@@ -9343,6 +9367,23 @@ function orderNumberPrefix(settings, code, when) {
                         appendAssistMsg('bot', 'I could not load business insights right now.');
                         return;
                     }
+                    if (/\b(tool|tools|kit|missing|equipment|left behind)\b/.test(lower)) {
+                        var mt = Array.isArray(d.missing_tools) ? d.missing_tools : [];
+                        if (!mt.length) {
+                            appendAssistMsg('bot', 'All packed cleaning tools are accounted for — no missing tools reported!');
+                            return;
+                        }
+                        var mtLines = mt.map(function(m) {
+                            var names = (m.tools || []).map(function(t) { return (t.qty > 1 ? t.qty + '× ' : '') + t.name; }).join(', ');
+                            var wa = m.phone
+                                ? ' <button type="button" class="btn btn-whatsapp btn-sm" style="padding:2px 8px;font-size:11px;" onclick="sendMissingToolsWhatsApp(\'' + escJsAttr(m.job_id) + '\')">WhatsApp</button>'
+                                : '';
+                            return '<div style="margin-top:4px;">• <strong>' + opsEsc(m.client) + '</strong>: ' + opsEsc(names) +
+                                ' <button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;font-size:11px;" onclick="openJobDetail(\'' + escJsAttr(m.job_id) + '\');toggleCrewAssistant(false);">Open</button>' + wa + '</div>';
+                        }).join('');
+                        appendAssistMsg('bot', '<strong>⚠️ ' + d.missing_tools_count + ' missing tool(s) across ' + mt.length + ' job(s)</strong>' + mtLines);
+                        return;
+                    }
                     if (/\b(owe|unpaid|debt|balance|pending pay)\b/.test(lower)) {
                         if (!d.top_debtors || !d.top_debtors.length) {
                             appendAssistMsg('bot', 'Great news — no unpaid orders or invoices right now!');
@@ -9370,9 +9411,13 @@ function orderNumberPrefix(settings, code, when) {
                         html += '<br>• Sales today: <strong>' + formatMoneyExact(d.revenue_today || 0) + '</strong> · 7-day: <strong>' + formatMoneyExact(d.revenue_7d || 0) + '</strong>' +
                             '<br>• Expenses today: <strong>' + formatMoneyExact(d.expenses_today || 0) + '</strong>';
                     }
+                    if (d.missing_tools_count > 0) {
+                        html += '<br>• <strong style="color:#DC2626;">⚠️ ' + d.missing_tools_count + ' missing cleaning tool(s)</strong>';
+                    }
                     html += '<div class="assist-actions">' +
                         '<button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\'till\');toggleCrewAssistant(false);">Till &amp; Money</button>' +
                         '<button type="button" class="btn btn-outline btn-sm" onclick="askCrewAssistant(\'Who owes us money?\')">Who owes us?</button>' +
+                        (d.missing_tools_count > 0 ? '<button type="button" class="btn btn-outline btn-sm" onclick="askCrewAssistant(\'Any missing tools?\')">🧰 Missing tools</button>' : '') +
                         '</div>';
                     appendAssistMsg('bot', html);
                 })
@@ -9635,4 +9680,390 @@ function orderNumberPrefix(settings, code, when) {
                 '<button type="button" class="btn btn-outline btn-sm" style="justify-content:flex-start;" onclick="document.getElementById(\'firstJobCelebrateOverlay\').remove();switchTab(\'settings\');setTimeout(function(){switchSettingsPanel(\'orders\');},60);">🔐 Set your Owner PIN to protect cash &amp; voids</button>' +
                 '</div></div></div>';
             document.body.appendChild(ov);
+        }
+
+        /* ─── Cleaning Job Tool Checklist & Return Check ─────────────────── */
+        var CLEANING_TOOL_PRESETS = {
+            deep: {
+                label: 'Deep Clean',
+                items: [
+                    { name: 'Vacuum cleaner', qty: 1 },
+                    { name: 'Mop & bucket', qty: 1 },
+                    { name: 'Extension cord', qty: 1 },
+                    { name: 'Microfiber cloths', qty: 4 },
+                    { name: 'Scrub brushes', qty: 2 },
+                    { name: 'Window squeegee', qty: 1 },
+                    { name: 'Chemical caddy', qty: 1 }
+                ]
+            },
+            postcon: {
+                label: 'Post-Construction',
+                items: [
+                    { name: 'Industrial vacuum', qty: 1 },
+                    { name: 'Floor / paint scraper', qty: 2 },
+                    { name: 'Heavy-duty broom', qty: 1 },
+                    { name: 'Mop & bucket', qty: 2 },
+                    { name: 'Extension cord', qty: 1 },
+                    { name: 'Step ladder', qty: 1 },
+                    { name: 'Microfiber cloths', qty: 6 }
+                ]
+            },
+            upholstery: {
+                label: 'Upholstery / Carpet',
+                items: [
+                    { name: 'Extraction machine', qty: 1 },
+                    { name: 'Upholstery brush', qty: 2 },
+                    { name: 'Extension cord', qty: 1 },
+                    { name: 'Microfiber towels', qty: 4 },
+                    { name: 'Spray bottles', qty: 2 }
+                ]
+            },
+            fumigation: {
+                label: 'Fumigation',
+                items: [
+                    { name: 'Knapsack sprayer', qty: 1 },
+                    { name: 'Fogging machine', qty: 1 },
+                    { name: 'Safety goggles & mask', qty: 2 },
+                    { name: 'Extension cord', qty: 1 },
+                    { name: 'Measuring cup', qty: 1 }
+                ]
+            }
+        };
+
+        function getSavedCustomToolKit() {
+            try {
+                var raw = localStorage.getItem('cc_custom_tool_kit');
+                var parsed = raw ? JSON.parse(raw) : [];
+                return Array.isArray(parsed) ? parsed : [];
+            } catch (e) { return []; }
+        }
+
+        function saveCurrentToolsAsCustomKit() {
+            var list = Array.isArray(window._jobToolChecklist) ? window._jobToolChecklist : [];
+            if (!list.length) {
+                showToast('Add at least one tool first to save your kit', 'error');
+                return;
+            }
+            var compact = list.map(function(it) { return { name: it.name, qty: Number(it.qty) || 1 }; });
+            try { localStorage.setItem('cc_custom_tool_kit', JSON.stringify(compact)); } catch (e) {}
+            showToast('Saved as your custom kit (' + compact.length + ' tools)', 'success');
+            renderJobToolChecklistEditor();
+        }
+
+        function applyToolPreset(presetKey) {
+            var source = presetKey === 'custom'
+                ? getSavedCustomToolKit()
+                : ((CLEANING_TOOL_PRESETS[presetKey] && CLEANING_TOOL_PRESETS[presetKey].items) || []);
+            if (!source.length) return;
+            if (!Array.isArray(window._jobToolChecklist)) window._jobToolChecklist = [];
+            source.forEach(function(item) {
+                var exists = window._jobToolChecklist.some(function(x) {
+                    return String(x.name || '').toLowerCase() === String(item.name || '').toLowerCase();
+                });
+                if (!exists) {
+                    window._jobToolChecklist.push({
+                        id: 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                        name: item.name,
+                        qty: Number(item.qty) || 1,
+                        packed: true,
+                        returned: false,
+                        missing: false,
+                        note: ''
+                    });
+                }
+            });
+            renderJobToolChecklistEditor();
+        }
+
+        function addToolChecklistItem(nameOverride, qtyOverride) {
+            var nameEl = document.getElementById('jToolNameIn');
+            var qtyEl = document.getElementById('jToolQtyIn');
+            var name = String(nameOverride != null ? nameOverride : (nameEl ? nameEl.value : '')).trim();
+            var qty = parseInt(qtyOverride != null ? qtyOverride : (qtyEl ? qtyEl.value : '1'), 10);
+            if (!qty || qty < 1) qty = 1;
+            if (!name) return;
+            if (!Array.isArray(window._jobToolChecklist)) window._jobToolChecklist = [];
+            window._jobToolChecklist.push({
+                id: 't_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                name: name.slice(0, 80),
+                qty: Math.min(99, qty),
+                packed: true,
+                returned: false,
+                missing: false,
+                note: ''
+            });
+            if (nameEl && nameOverride == null) nameEl.value = '';
+            if (qtyEl && qtyOverride == null) qtyEl.value = '1';
+            renderJobToolChecklistEditor();
+        }
+
+        function addToolFromInventorySelect(sel) {
+            if (!sel || !sel.value) return;
+            addToolChecklistItem(sel.value, 1);
+            sel.value = '';
+        }
+
+        function removeToolChecklistItem(idx) {
+            if (!Array.isArray(window._jobToolChecklist)) return;
+            window._jobToolChecklist.splice(idx, 1);
+            renderJobToolChecklistEditor();
+        }
+
+        function toggleToolPacked(idx) {
+            if (!Array.isArray(window._jobToolChecklist) || !window._jobToolChecklist[idx]) return;
+            window._jobToolChecklist[idx].packed = !window._jobToolChecklist[idx].packed;
+            renderJobToolChecklistEditor();
+        }
+
+        function renderJobToolChecklistEditor() {
+            var box = document.getElementById('jToolsBox');
+            var sum = document.getElementById('jToolsSummary');
+            var list = Array.isArray(window._jobToolChecklist) ? window._jobToolChecklist : [];
+            if (sum) {
+                sum.textContent = list.length ? (list.length + ' tool' + (list.length === 1 ? '' : 's') + ' packed') : 'Optional';
+            }
+            if (!box) return;
+
+            var customKit = getSavedCustomToolKit();
+            var invItems = (typeof inventoryData !== 'undefined' && Array.isArray(inventoryData)) ? inventoryData : [];
+            var invOpts = '<option value="">+ Pick from Inventory…</option>' + invItems.map(function(it) {
+                var nm = it.name || it.item || '';
+                return nm ? ('<option value="' + opsEsc(nm) + '">' + opsEsc(nm) + '</option>') : '';
+            }).join('');
+
+            var presetsHtml = '<div class="tool-preset-row">' +
+                (customKit.length ? '<button type="button" class="tool-preset-btn" onclick="applyToolPreset(\'custom\')">⭐ My Saved Kit (' + customKit.length + ')</button>' : '') +
+                Object.keys(CLEANING_TOOL_PRESETS).map(function(k) {
+                    return '<button type="button" class="tool-preset-btn" onclick="applyToolPreset(\'' + k + '\')">+ ' + CLEANING_TOOL_PRESETS[k].label + '</button>';
+                }).join('') +
+                '</div>';
+
+            var addBarHtml = '<div class="tool-add-bar">' +
+                '<input type="text" id="jToolNameIn" placeholder="Add tool (e.g. Extension cord)" onkeydown="if(event.key===\'Enter\'){event.preventDefault();addToolChecklistItem();}" />' +
+                '<input type="number" id="jToolQtyIn" class="tool-qty-in" min="1" max="99" value="1" title="Quantity" />' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="addToolChecklistItem()">+ Add</button>' +
+                '</div>' +
+                (invItems.length ? '<div class="tool-add-bar"><select onchange="addToolFromInventorySelect(this)">' + invOpts + '</select></div>' : '');
+
+            var listHtml = list.length
+                ? '<div class="tool-list">' + list.map(function(it, idx) {
+                    return '<div class="tool-row">' +
+                        '<label class="tool-row-left" style="cursor:pointer;">' +
+                        '<input type="checkbox"' + (it.packed !== false ? ' checked' : '') + ' onchange="toggleToolPacked(' + idx + ')" />' +
+                        '<strong>' + opsEsc(it.name) + '</strong>' +
+                        '<span class="tool-row-qty">×' + (Number(it.qty) || 1) + '</span>' +
+                        '</label>' +
+                        '<button type="button" class="btn btn-outline btn-sm" style="padding:2px 8px;min-height:28px;" onclick="removeToolChecklistItem(' + idx + ')">×</button>' +
+                        '</div>';
+                }).join('') + '</div>' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<span style="font-size:11.5px;color:var(--slate);">You\'ll get a quick return check when completing this job.</span>' +
+                '<button type="button" class="tool-preset-btn" onclick="saveCurrentToolsAsCustomKit()">💾 Save as my kit</button>' +
+                '</div>'
+                : '<p style="margin:0;font-size:12px;color:var(--slate);">Tap a starter kit above or add tools to track. CleanCrew will remind your team to verify every tool before leaving the job.</p>';
+
+            box.innerHTML = presetsHtml + addBarHtml + listHtml;
+        }
+
+        function jobToolBadgeHtml(j) {
+            var tools = j && Array.isArray(j.tool_checklist) ? j.tool_checklist : [];
+            if (!tools.length) return '';
+            var missing = tools.filter(function(it) { return it && it.missing && !it.returned; }).length;
+            if (missing > 0) {
+                return '<span class="tool-pill missing" title="Unreturned cleaning tools">⚠️ ' + missing + ' tool' + (missing === 1 ? '' : 's') + ' missing</span>';
+            }
+            var returned = tools.filter(function(it) { return it && it.returned; }).length;
+            if (returned === tools.length) {
+                return '<span class="tool-pill returned" title="All tools returned">🧰 All returned</span>';
+            }
+            return '<span class="tool-pill packed" title="Tools packed for this job">🧰 ' + tools.length + ' tool' + (tools.length === 1 ? '' : 's') + '</span>';
+        }
+
+        function buildJobToolChecklistDetailHtml(j) {
+            var mode = typeof getJobMode === 'function' ? getJobMode(j) : currentServiceType;
+            var tools = j && Array.isArray(j.tool_checklist) ? j.tool_checklist : [];
+            if (mode !== 'cleaning' && !tools.length) return '';
+            if (!tools.length) {
+                return '<div class="full"><div class="job-detail-label">Tools &amp; Kit</div>' +
+                    '<div class="tool-detail-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                    '<span style="font-size:12.5px;color:var(--slate);">No tools listed for this job yet.</span>' +
+                    '<button type="button" class="btn btn-outline btn-sm" onclick="finishDraftJob(\'' + escJsAttr(j.id) + '\')">+ Add tools</button>' +
+                    '</div></div>';
+            }
+            var missing = tools.filter(function(it) { return it && it.missing && !it.returned; });
+            var returnedCount = tools.filter(function(it) { return it && it.returned; }).length;
+            var rows = tools.map(function(it) {
+                var badge = it.returned
+                    ? '<span class="tool-pill returned">✓ Returned</span>'
+                    : (it.missing ? '<span class="tool-pill missing">⚠️ Missing</span>' : '<span class="tool-pill packed">Packed</span>');
+                var note = it.note ? '<div style="font-size:11.5px;color:var(--slate);margin-top:2px;">Note: ' + opsEsc(it.note) + '</div>' : '';
+                return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border);">' +
+                    '<div><strong style="font-size:13px;">' + opsEsc(it.name) + '</strong> <span style="font-size:12px;color:var(--slate);">×' + (Number(it.qty) || 1) + '</span>' + note + '</div>' +
+                    badge + '</div>';
+            }).join('');
+
+            var waBtn = (missing.length && j.phone)
+                ? '<button type="button" class="btn btn-whatsapp btn-sm" onclick="sendMissingToolsWhatsApp(\'' + escJsAttr(j.id) + '\')">💬 Message client about missing tool' + (missing.length === 1 ? '' : 's') + '</button>'
+                : '';
+
+            return '<div class="full"><div class="job-detail-label">Tools &amp; Kit (' + returnedCount + '/' + tools.length + ' returned)</div>' +
+                '<div class="tool-detail-box' + (missing.length ? ' has-missing' : '') + '">' +
+                rows +
+                '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">' +
+                '<button type="button" class="btn btn-primary btn-sm" onclick="openToolReturnCheckModal(\'' + escJsAttr(j.id) + '\', false)">🧰 Check / Update tools</button>' +
+                waBtn +
+                '</div></div></div>';
+        }
+
+        function sendMissingToolsWhatsApp(jobId) {
+            var j = typeof findJobById === 'function' ? findJobById(jobId) : null;
+            if (!j) return;
+            var tools = Array.isArray(j.tool_checklist) ? j.tool_checklist : [];
+            var missing = tools.filter(function(it) { return it && it.missing && !it.returned; });
+            var names = missing.map(function(it) { return (Number(it.qty) > 1 ? it.qty + '× ' : '') + it.name; }).join(', ');
+            var msg = 'Hello ' + (j.client || 'there') + ', thank you for having our cleaning team today! Our crew may have accidentally left our ' +
+                (names || 'cleaning tool') + ' on site. Please let us know if you spot it so we can arrange pickup. Thank you!';
+            var phone = String(j.phone || '').replace(/[^\d]/g, '');
+            if (phone.indexOf('0') === 0 && phone.length === 11) phone = '234' + phone.slice(1);
+            if (!phone) {
+                showToast('No phone number saved for this client', 'error');
+                return;
+            }
+            window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+        }
+
+        function openToolReturnCheckModal(jobId, completeOnSave) {
+            var j = typeof findJobById === 'function' ? findJobById(jobId) : null;
+            if (!j) return;
+            var old = document.getElementById('toolReturnOverlay');
+            if (old) old.remove();
+
+            var draft = (Array.isArray(j.tool_checklist) ? j.tool_checklist : []).map(function(it) {
+                return {
+                    id: it.id || ('t_' + Math.random().toString(36).slice(2, 7)),
+                    name: it.name || 'Tool',
+                    qty: Number(it.qty) || 1,
+                    packed: it.packed !== false,
+                    returned: !!it.returned,
+                    missing: !it.returned && !!it.missing,
+                    note: it.note || ''
+                };
+            });
+            window._toolReturnDraft = draft;
+            window._toolReturnJobId = jobId;
+            window._toolReturnComplete = !!completeOnSave;
+
+            var ov = document.createElement('div');
+            ov.id = 'toolReturnOverlay';
+            ov.className = 'modal-overlay active';
+            ov.onclick = function(e) { if (e.target === ov) ov.remove(); };
+            ov.innerHTML =
+                '<div class="modal-card" style="max-width:520px;">' +
+                '<div class="modal-header"><h3>🧰 Tool Return Check</h3>' +
+                '<button type="button" class="modal-close" onclick="document.getElementById(\'toolReturnOverlay\').remove()">×</button></div>' +
+                '<div style="padding:16px 20px;max-height:78vh;overflow-y:auto;">' +
+                '<p style="margin:0 0 12px;font-size:13.5px;color:var(--ink-soft);">' +
+                'Before leaving <strong>' + opsEsc(j.client || 'this site') + '</strong>, confirm every tool is back in the bag or vehicle.</p>' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap;">' +
+                '<span id="toolReturnCount" style="font-size:12.5px;font-weight:700;color:var(--slate);"></span>' +
+                '<button type="button" class="btn btn-success btn-sm" onclick="markAllToolsReturned()">✓ Check all returned</button>' +
+                '</div>' +
+                '<div id="toolReturnList" style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;"></div>' +
+                '<div style="display:flex;flex-direction:column;gap:8px;">' +
+                '<button type="button" id="toolReturnSaveBtn" class="btn btn-primary" style="width:100%;justify-content:center;" onclick="saveToolReturnCheck()">' +
+                (completeOnSave ? 'Save &amp; Complete Job' : 'Save Tool Check') + '</button>' +
+                (completeOnSave
+                    ? '<button type="button" class="btn btn-outline btn-sm" style="width:100%;justify-content:center;" onclick="document.getElementById(\'toolReturnOverlay\').remove();updateJobStatus(\'' + escJsAttr(jobId) + '\',\'completed\',{skipToolCheck:true});">Skip check &amp; complete anyway</button>'
+                    : '') +
+                '</div></div></div>';
+            document.body.appendChild(ov);
+            renderToolReturnRows();
+        }
+
+        function setToolReturnState(idx, state) {
+            var draft = window._toolReturnDraft || [];
+            if (!draft[idx]) return;
+            if (state === 'returned') {
+                draft[idx].returned = !draft[idx].returned;
+                if (draft[idx].returned) draft[idx].missing = false;
+            } else if (state === 'missing') {
+                draft[idx].missing = !draft[idx].missing;
+                if (draft[idx].missing) draft[idx].returned = false;
+            }
+            renderToolReturnRows();
+        }
+
+        function updateToolReturnNote(idx, val) {
+            var draft = window._toolReturnDraft || [];
+            if (draft[idx]) draft[idx].note = String(val || '').slice(0, 160);
+        }
+
+        function markAllToolsReturned() {
+            (window._toolReturnDraft || []).forEach(function(it) {
+                it.returned = true;
+                it.missing = false;
+            });
+            renderToolReturnRows();
+        }
+
+        function renderToolReturnRows() {
+            var listEl = document.getElementById('toolReturnList');
+            var countEl = document.getElementById('toolReturnCount');
+            var draft = window._toolReturnDraft || [];
+            var ret = draft.filter(function(it) { return it.returned; }).length;
+            var mis = draft.filter(function(it) { return it.missing; }).length;
+            if (countEl) {
+                countEl.textContent = ret + '/' + draft.length + ' returned' + (mis ? (' · ' + mis + ' missing') : '');
+            }
+            if (!listEl) return;
+            listEl.innerHTML = draft.map(function(it, idx) {
+                var cls = it.returned ? ' is-returned' : (it.missing ? ' is-missing' : '');
+                return '<div class="tool-return-row' + cls + '">' +
+                    '<div class="tool-return-top">' +
+                    '<div><strong style="font-size:13.5px;">' + opsEsc(it.name) + '</strong> <span class="tool-row-qty">×' + (Number(it.qty) || 1) + '</span></div>' +
+                    '<div class="tool-return-btns">' +
+                    '<button type="button" class="tool-toggle ret' + (it.returned ? ' active' : '') + '" onclick="setToolReturnState(' + idx + ',\'returned\')">✓ Returned</button>' +
+                    '<button type="button" class="tool-toggle mis' + (it.missing ? ' active' : '') + '" onclick="setToolReturnState(' + idx + ',\'missing\')">⚠️ Missing</button>' +
+                    '</div></div>' +
+                    (it.missing
+                        ? '<input type="text" value="' + opsEsc(it.note || '') + '" placeholder="Where was it last seen? (e.g. Master bedroom)" oninput="updateToolReturnNote(' + idx + ', this.value)" style="width:100%;padding:6px 9px;border:1px solid #FCA5A5;border-radius:8px;font-size:12.5px;background:var(--white);color:var(--ink);" />'
+                        : '') +
+                    '</div>';
+            }).join('');
+        }
+
+        function saveToolReturnCheck() {
+            var jobId = window._toolReturnJobId;
+            var draft = window._toolReturnDraft || [];
+            var completeOnSave = !!window._toolReturnComplete;
+            var btn = document.getElementById('toolReturnSaveBtn');
+            if (!jobId) return;
+            if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+
+            var patch = { tool_checklist: draft };
+            if (completeOnSave) patch.status = 'completed';
+
+            updateJob(jobId, patch)
+                .then(function() {
+                    var ov = document.getElementById('toolReturnOverlay');
+                    if (ov) ov.remove();
+                    var missingCount = draft.filter(function(it) { return it.missing && !it.returned; }).length;
+                    if (missingCount > 0) {
+                        showToast('Saved — ⚠️ ' + missingCount + ' tool' + (missingCount === 1 ? '' : 's') + ' flagged missing', 'error');
+                    } else {
+                        showToast(completeOnSave ? 'All tools verified & job completed!' : 'Tool checklist updated!', 'success');
+                    }
+                    return getJobs().then(function(jobs) {
+                        jobsData = jobs || [];
+                        renderAll();
+                        var detailOv = document.getElementById('jobDetailOverlay');
+                        if ((detailOv && detailOv.classList.contains('active')) || missingCount > 0) {
+                            openJobDetail(jobId);
+                        }
+                    });
+                })
+                .catch(function(e) {
+                    if (btn) { btn.disabled = false; btn.textContent = completeOnSave ? 'Save & Complete Job' : 'Save Tool Check'; }
+                    showToast((e && e.message) || 'Could not save tool checklist', 'error');
+                });
         }
