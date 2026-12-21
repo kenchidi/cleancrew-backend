@@ -3,16 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>CleanCrew: job, invoice and profit tracking for cleaning, laundry and auto detailing</title>
-<meta name="description" content="Run your cleaning, laundry or car detailing business from your phone. Capture jobs, send invoices, take bookings and see profit per job. Start free with 25 jobs.">
+<title>CleanCrew — Jobs, QR Receipts, Cash Close &amp; Profit Tracking for Cleaning, Laundry &amp; Auto Wash</title>
+<meta name="description" content="Run your cleaning, laundry or car wash business from your phone. QR garment tags, staff PIN logins, daily cash close, Crew Assistant, and WhatsApp receipts. Start free with 25 jobs.">
 <link rel="canonical" href="https://www.cleancrewapp.com/">
 <meta name="robots" content="index, follow">
 <meta name="theme-color" content="#FFFFFF">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.cleancrewapp.com/">
-<meta property="og:title" content="CleanCrew: know what every job earns you">
-<meta property="og:description" content="Jobs, invoices, bookings and profit per job for cleaning, laundry and auto detailing. Start free with 25 jobs.">
+<meta property="og:title" content="CleanCrew — Run Your Cleaning, Laundry or Car Wash Without Cash Leaks">
+<meta property="og:description" content="QR garment tags, 4-digit pickup codes, staff PIN logins, daily cash close, Crew Assistant, and PDF invoices. Start free with 25 jobs.">
 <meta property="og:image" content="https://www.cleancrewapp.com/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
@@ -105,7 +107,9 @@ nav .btn{min-height:42px;padding:0 18px;font-size:.92rem}
 /* modes */
 .three{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:40px}
 .three div{padding:26px;border-radius:20px;background:var(--paper);border:1px solid var(--line)}
-.three div:nth-child(1){border-top:5px solid var(--blue)}.three div:nth-child(2){border-top:5px solid #7C3AED}.three div:nth-child(3){border-top:5px solid #EA580C}
+.three div:nth-child(1){border-top:5px solid #EA580C}.three div:nth-child(2){border-top:5px solid #0F9F6E}.three div:nth-child(3){border-top:5px solid #1A6DDB}
+.plan-badge{display:inline-block;align-self:flex-start;font-size:.74rem;font-weight:800;padding:4px 10px;border-radius:999px;background:#EAF2FF;color:var(--blue);margin-bottom:8px;letter-spacing:.02em;text-transform:uppercase}
+.plan-badge.green{background:#E7F8F1;color:var(--green)}
 /* pricing */
 .price{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin-top:40px;align-items:stretch}
 .plan{padding:30px;border-radius:20px;border:1px solid var(--line);background:var(--paper);display:flex;flex-direction:column}
@@ -174,7 +178,7 @@ footer nav{height:auto;gap:20px}
     <small>Good morning</small><h4>Today's work</h4>
     <div class="kpis"><div class="kpi hi"><small>Jobs today</small><b>8</b></div><div class="kpi"><small>Who owes me</small><b>₦135,000</b></div></div>
     <div id="rows"></div>
-    <div class="job" style="background:#FFF7E6;border-color:#FDE7B0"><div><b>6-day streak</b><span>Finish a job today to keep it</span></div><span class="tag t-p">Keep going</span></div>
+    <div class="job" style="background:#FFF7E6;border-color:#FDE7B0"><div><b>Cash close ready</b><span>Till balanced · ₦0 variance</span></div><span class="tag t-d">Verified</span></div>
    </div></div>
   </div>
  </div>
@@ -207,20 +211,20 @@ footer nav{height:auto;gap:20px}
 <section id="features" class="wash">
  <div class="wrap">
   <h2>Everything your business runs on.</h2>
-  <p class="lead">Swipe through what's inside. Every piece works together, on your phone.</p>
+  <p class="lead">Built to run the counter, stop cash leaks, and get you paid faster — all from your phone.</p>
   <div class="bento">
-   <article class="tile k1"><h3>Who owes me</h3><p>See every unpaid invoice and send a WhatsApp reminder in one tap.</p><div class="mini"><div class="mr2"><b>Tunde A.</b><span>₦80,000 <u>Remind</u></span></div><div class="mr2"><b>Mrs Okeke</b><span>₦55,000 <u>Remind</u></span></div></div></article>
-   <article class="tile k2"><h3>Streaks and goals</h3><p>Finish a job a day, earn badges and watch your monthly goal fill.</p><div class="mini"><b class="bg2">7-day streak</b><i class="gb"><s></s></i><span class="sm">64% of your goal</span></div></article>
-   <article class="tile k3"><h3>Weekly recap</h3><p>Turn your week into a Story or post. Revenue stays hidden unless you show it.</p><div class="mini rc2"><b>My week in jobs</b><span>18 jobs · 11 clients · 6-day streak</span></div></article>
-   <article class="tile k4"><h3>WhatsApp, one tap</h3><p>Confirm, start and finish jobs with a ready-written message.</p><div class="mini"><div class="bub2">Hi Adaeze, your laundry is ready for pickup. Thank you!</div></div></article>
-   <article class="tile k5"><h3>Online bookings</h3><p>Share your booking link. Requests land in your dashboard.</p><div class="mini"><div class="mr2"><b>Adaeze N.</b><span>Sofa and carpet <em>New</em></span></div><div class="mr2"><b>Tunde A.</b><span>Full car detail <em>New</em></span></div></div></article>
-   <article class="tile k6"><h3>Pricing Coach</h3><p>A fair price from your own costs, so you stop undercharging.</p><div class="mini"><div class="mr2"><b>Suggested price</b><span>₦46,000</span></div><span class="sm">Example: 3-bedroom deep clean</span></div></article>
-   <article class="tile k7"><h3>Built for Nigeria</h3><p>Agbada, Ankara, event cleaning and a landmark for every address.</p><div class="mini chp"><span>Agbada</span><span>Ankara</span><span>After-party</span><span>Landmark</span></div></article>
+   <article class="tile k1"><h3>QR tags &amp; pickup codes</h3><p>Print 58mm/80mm receipts &amp; QR garment tags (Piece 1 of 4) with a 4-digit pickup code so clothes never get mixed up.</p><div class="mini"><div class="mr2"><b>CC-LAU-0042 · 1 of 4</b><span>🔑 2985</span></div><div class="mr2"><b>Verified at collection</b><span>Safe pickup ✓</span></div></div></article>
+   <article class="tile k2"><h3>Stop cash leaks</h3><p>Give staff individual PIN logins with role limits. No silent deletes — voids require a reason and Owner PIN.</p><div class="mini"><div class="mr2"><b>Chidi (Attendant)</b><span>PIN active</span></div><div class="mr2"><b>Exceptions report</b><span>0 gaps ✓</span></div></div></article>
+   <article class="tile k3"><h3>End-of-day cash close</h3><p>Track Cash, Transfer, POS &amp; daily expenses — reconcile your physical drawer against expected cash in 60 seconds.</p><div class="mini"><div class="mr2"><b>Expected drawer cash</b><span>₦62,000</span></div><div class="mr2"><b>Transfers &amp; POS</b><span>₦48,500</span></div></div></article>
+   <article class="tile k4"><h3>WhatsApp, one tap</h3><p>Send itemized receipts, branded PDF invoices, pickup codes, and unpaid balance reminders straight on WhatsApp.</p><div class="mini"><div class="bub2">Hi Adaeze, your order is ready! Pickup code: 2985. Thank you!</div></div></article>
+   <article class="tile k5"><h3>Crew Assistant &amp; Price Import</h3><p>Ask "Who owes us?" or "Today's sales" — or upload a photo/PDF of your price board to auto-fill Settings.</p><div class="mini"><div class="mr2"><b>✨ Crew Assistant</b><span>₦84,500 today</span></div><div class="mr2"><b>Price board photo</b><span>12 items imported</span></div></div></article>
+   <article class="tile k6"><h3>Pricing Coach &amp; Job Photos</h3><p>Calculate profitable cleaning quotes from real costs, and snap before/after job &amp; inventory photos to prevent disputes.</p><div class="mini"><div class="mr2"><b>Suggested price</b><span>₦46,000</span></div><span class="sm">Includes before/after photo proof</span></div></article>
+   <article class="tile k7"><h3>Built for Nigeria</h3><p>Agbada, Ankara, SUV/Sedan plate-number lookup, Naira Paystack billing, and landmark addresses.</p><div class="mini chp"><span>Agbada</span><span>QR Garment Tags</span><span>Plate Lookup</span><span>Paystack ₦</span></div></article>
   </div>
  </div>
 </section>
 
-<section id="profit" class="wash">
+<section id="profit">
  <div class="wrap">
   <h2>Busy doesn't always mean profitable.</h2>
   <p class="lead">Try it with your own numbers. Most owners know they were busy. Fewer know what they kept.</p>
@@ -242,40 +246,40 @@ footer nav{height:auto;gap:20px}
  </div>
 </section>
 
-<section>
+<section class="wash">
  <div class="wrap">
   <h2>Three modes. One dashboard.</h2>
-  <p class="lead">Switch between cleaning, laundry and auto without leaving the app.</p>
+  <p class="lead">Switch between cleaning, laundry and auto wash without leaving the app.</p>
   <div class="three">
-   <div><h3>Cleaning</h3><p>Homes, offices, deep cleans and fumigation. Track rooms, staff, invoices and profit per job.</p></div>
-   <div><h3>Laundry</h3><p>Item counts, intake to ready for collection, and clear status when the counter is busy.</p></div>
-   <div><h3>Auto detailing</h3><p>Washes and details by vehicle, plate and package, with the same invoices and payments.</p></div>
+   <div><h3>🧹 Cleaning</h3><p>Homes, offices, Airbnb, upholstery &amp; fumigation. Pricing Coach, before/after photos, staff assignment, and profit per job.</p></div>
+   <div><h3>👕 Laundry</h3><p>Itemized price matrix, 58mm/80mm thermal receipts, QR garment tags (Piece 1 of N), and 4-digit pickup verification.</p></div>
+   <div><h3>🚗 Auto wash &amp; detailing</h3><p>Instant plate-number lookup, Sedan/SUV/Truck/Bus price matrix, repeat vehicle history, and daily cash close.</p></div>
   </div>
  </div>
 </section>
 
-<section id="pricing" class="wash">
+<section id="pricing">
  <div class="wrap">
   <h2>Start free. Pay only when you need more.</h2>
-  <p class="lead">No card to start. Simple pricing in naira — buy credits as you go, or go Unlimited.</p>
+  <p class="lead">No card to start. Simple pricing in naira — buy credits as you go, or go Unlimited. No auto-debits.</p>
   <div class="price">
-   <div class="plan"><h3>Free</h3><div class="amt">₦0</div><p>For getting started</p><ul><li>25 jobs for the life of your account</li><li>Jobs, clients, invoices and profit</li><li>No card required</li></ul><a class="btn btn-p" href="signup.html">Start free</a></div>
-   <div class="plan main"><h3>Job credits</h3><div class="amt">From ₦3,000</div><p>₦200 per job (15 jobs minimum)</p><ul><li>Top up any multiple of ₦200 from ₦3,000 upward</li><li>Credits do not expire</li><li>Buy in the app when you're ready</li></ul><a class="btn btn-p" href="signup.html">Start free</a></div>
-   <div class="plan"><h3>Unlimited</h3><div class="amt">₦7,500<span style="font-size:1rem;font-weight:600;color:var(--muted)">/mo</span></div><p>Or ₦75,000/year (2 months free)</p><ul><li>Unlimited jobs, clients, staff and invoices</li><li>Save ₦15,000 on the annual plan</li><li>Switch from credits any time</li></ul><a class="btn btn-o" href="signup.html">Start free</a></div>
+   <div class="plan"><span class="plan-badge green">Start here</span><h3>Free</h3><div class="amt">₦0</div><p>For getting started</p><ul><li>25 jobs for the life of your account</li><li>All 3 modes, QR tags, Cash Close &amp; Crew Assistant</li><li>No card required</li></ul><a class="btn btn-o" href="signup.html">Start free</a></div>
+   <div class="plan main"><span class="plan-badge">Most flexible</span><h3>Job credits</h3><div class="amt">From ₦3,000</div><p>₦200 per job (15 jobs minimum)</p><ul><li>Top up any multiple of ₦200 from ₦3,000 upward</li><li>Credits never expire</li><li>Buy in the app when you're ready</li></ul><a class="btn btn-p" href="signup.html">Start with 25 free jobs</a></div>
+   <div class="plan"><span class="plan-badge green">Best value</span><h3>Unlimited</h3><div class="amt">₦7,500<span style="font-size:1rem;font-weight:600;color:var(--muted)">/mo</span></div><p>Or ₦75,000/year (2 months free)</p><ul><li>Unlimited jobs, clients, staff PINs &amp; invoices</li><li>Save ₦15,000 on the annual plan</li><li>Manual renewal — no surprise card debits</li></ul><a class="btn btn-o" href="signup.html">Start free</a></div>
   </div>
  </div>
 </section>
 
-<section id="faq">
+<section id="faq" class="wash">
  <div class="wrap">
   <h2>Questions owners ask us.</h2>
   <div class="faq">
    <details><summary>What happens after my 25 free jobs?</summary><p>Top up job credits from ₦3,000 (15 jobs at ₦200 per job, in any multiple of ₦200) inside the app. Credits do not expire. If you are busy every week, Unlimited at ₦7,500/month or ₦75,000/year (2 months free) may suit you better.</p></details>
-   <details><summary>Does it work on my phone?</summary><p>Yes. CleanCrew is built for use on your phone at the counter or on site, and also works on a computer.</p></details>
-   <details><summary>Can my staff be added to jobs?</summary><p>Yes. Assign staff to jobs and log what each job cost you, so you can see profit per job.</p></details>
-   <details><summary>Can customers book me online?</summary><p>Yes. Share your booking link and requests appear in your dashboard for you to review.</p></details>
-   <details><summary>How do I pay?</summary><p>Pay securely in Naira via Paystack (card, transfer, or USSD) right inside your dashboard.</p></details>
-   <details><summary>I still have a question.</summary><p>Message us on <a href="https://wa.me/2347057295546">WhatsApp, 0705 729 5546</a> and we'll help with setup, pricing, or whether CleanCrew fits your business.</p></details>
+   <details><summary>How does CleanCrew prevent staff cash leaks?</summary><p>Give each attendant their own Staff PIN login with role limits (revenue and settings stay hidden), require an Owner PIN for voids or high discounts, log Cash vs. Transfer vs. POS separately, and reconcile your drawer every evening with End-of-Day Cash Close.</p></details>
+   <details><summary>Can I print thermal receipts and garment tags?</summary><p>Yes. Print 58mm or 80mm thermal receipts (or A4) and individual QR garment tags (Piece 1 of N) with a 4-digit pickup code directly from any order.</p></details>
+   <details><summary>Do I have to type my whole price list manually?</summary><p>No. Open Crew Assistant or Settings → Price list and paste your text list or upload a photo/PDF of your price board — CleanCrew extracts your items and prices automatically for you to review and save.</p></details>
+   <details><summary>How do I pay — will my card be auto-debited?</summary><p>Pay securely in Naira via Paystack (card, bank transfer, or USSD) inside your dashboard. CleanCrew never auto-debits your card — you only pay when you choose to top up or renew.</p></details>
+   <details><summary>I still have a question.</summary><p>Message us on <a href="https://wa.me/2347057295546">WhatsApp, 0705 729 5546</a> or email <a href="mailto:hello@cleancrewapp.com">hello@cleancrewapp.com</a> and we'll help you get set up.</p></details>
   </div>
  </div>
 </section>
