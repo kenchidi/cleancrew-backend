@@ -32,6 +32,7 @@ const {
     recordAuditLog
 } = require('../services/audit');
 const { getActorLabel } = require('../services/staffAuth');
+const { sendPushToUser } = require('../services/push');
 
 function effectiveDiscountPct(pricing) {
     if (!pricing || !pricing.discount_amount) return 0;
@@ -214,6 +215,13 @@ function createJobsRouter(deps = {}) {
                 pinApproved,
                 actorLabel: getActorLabel(req)
             }, db);
+
+            sendPushToUser(userId, {
+                title: '🔐 Order Voided',
+                body: `${prev.order_number || prev.client || 'Job'} was voided by ${getActorLabel(req)} (${reason})`,
+                url: '/dashboard.html#jobs',
+                tag: `void-${jobId}`
+            }, { db }).catch(() => {});
 
             res.json({ success: true, voided: true, job: data });
         } catch (error) {
@@ -703,6 +711,13 @@ function createJobsRouter(deps = {}) {
                         pinApproved: false,
                         actorLabel: getActorLabel(req)
                     }, db);
+
+                    sendPushToUser(userId, {
+                        title: `⚠️ Missing Tool — ${data.client || prev.client || 'Job'}`,
+                        body: `${names} flagged missing at job completion.`,
+                        url: '/dashboard.html#jobs',
+                        tag: `tool-missing-${jobId}`
+                    }, { db }).catch(() => {});
                 }
             }
             if (patch.pricing && effectiveDiscountPct(patch.pricing) > biz.controls.max_discount_pct) {

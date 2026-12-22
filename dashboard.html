@@ -1270,6 +1270,18 @@
                             </div>
 
                             <div class="card">
+                                <p class="settings-section-title">🔔 Push notifications</p>
+                                <p class="settings-section-desc">Get instant alerts on this phone or computer for missing tools, voided orders, cash closes, and new website bookings.</p>
+                                <p id="pushStatusText" style="font-size:13px;color:var(--slate);margin:0 0 12px;">Checking notification support…</p>
+                                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                                    <button type="button" id="pushEnableBtn" class="btn btn-primary btn-sm" onclick="enablePushNotifications()">Enable notifications</button>
+                                    <button type="button" id="pushTestBtn" class="btn btn-outline btn-sm" onclick="sendTestPushNotification()" style="display:none;">Send test alert</button>
+                                    <button type="button" id="pushDisableBtn" class="btn btn-outline btn-sm" onclick="disablePushNotifications()" style="display:none;">Disable on this device</button>
+                                </div>
+                                <p style="font-size:12px;color:var(--slate);margin:10px 0 0;">On iPhone, tap <strong>Share → Add to Home Screen</strong> first, then enable notifications from the installed app.</p>
+                            </div>
+
+                            <div class="card">
                                 <p class="settings-section-title">Country &amp; currency</p>
                                 <p class="settings-section-desc">Prices and invoices are displayed in Nigerian Naira (₦).</p>
                                 <div class="form-group">

@@ -7,6 +7,7 @@ const { updateWithSchemaFallback } = require('../services/dbHelpers');
 const { round2, getBusinessSettings } = require('../services/pricing');
 const { requireOwnerPinForAction, recordAuditLog } = require('../services/audit');
 const { requirePermission, getActorLabel } = require('../services/staffAuth');
+const { sendPushToUser } = require('../services/push');
 const { effectiveDiscountPct, findBelowListItems } = require('./jobs');
 
 function localDateYmd(utcOffsetMinutes, now = new Date()) {
@@ -581,6 +582,13 @@ function createControlsRouter(deps = {}) {
                 afterData: row,
                 actorLabel: req.user.email || userId
             }, db);
+
+            sendPushToUser(userId, {
+                title: '💵 Cash Close Submitted',
+                body: `Expected ₦${Math.round(preview.expected_cash).toLocaleString()} · Counted ₦${Math.round(countedCash).toLocaleString()} (${difference === 0 ? '₦0 variance' : 'diff ₦' + Math.round(difference).toLocaleString()})`,
+                url: '/dashboard.html#till',
+                tag: `cash-close-${preview.date}`
+            }, { db }).catch(() => {});
 
             res.status(201).json(data);
         } catch (error) {

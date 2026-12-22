@@ -3,6 +3,7 @@
 const express = require('express');
 const { supabase } = require('../config/supabase');
 const { authenticate } = require('../middleware/authenticate');
+const { sendPushToUser } = require('../services/push');
 const { createRateLimiter } = require('../middleware/rateLimit');
 
 function slugifyBusiness(input) {
@@ -107,6 +108,13 @@ function createPublicRouter(deps = {}) {
                 }
                 throw error;
             }
+            sendPushToUser(page.user_id, {
+                title: '🌐 New Website Booking',
+                body: `${clientName} booked ${serviceType}${body.booking_date ? ' for ' + body.booking_date : ''}`,
+                url: '/dashboard.html',
+                tag: `booking-${data.id}`
+            }, { db }).catch(() => {});
+
             res.json({ success: true, booking_id: data.id, message: 'Booking received' });
         } catch (error) {
             console.error('Public book error:', error);

@@ -967,6 +967,7 @@
                 if (id === 'orders' && typeof loadOrderSettingsForm === 'function') loadOrderSettingsForm();
                 if (id === 'prices' && typeof loadPriceListForm === 'function') loadPriceListForm();
                 if (id === 'prices' && typeof loadAutoPriceListForm === 'function') loadAutoPriceListForm();
+                if (id === 'preferences' && typeof refreshPushUI === 'function') refreshPushUI();
                 if (typeof bindSettingsDirtyTracking === 'function') bindSettingsDirtyTracking();
             } catch (eSw) {}
             id = id || 'business';
@@ -10065,5 +10066,142 @@ function orderNumberPrefix(settings, code, when) {
                 .catch(function(e) {
                     if (btn) { btn.disabled = false; btn.textContent = completeOnSave ? 'Save & Complete Job' : 'Save Tool Check'; }
                     showToast((e && e.message) || 'Could not save tool checklist', 'error');
+                });
+        }
+
+        /* ─── Web Push Notifications ────────────────────────────────────── */
+        function urlBase64ToUint8Array(base64String) {
+            var padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+            var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+            var rawData = window.atob(base64);
+            var out = new Uint8Array(rawData.length);
+            for (var i = 0; i < rawData.length; ++i) out[i] = rawData.charCodeAt(i);
+            return out;
+        }
+
+        function refreshPushUI() {
+            var statusEl = document.getElementById('pushStatusText');
+            var enBtn = document.getElementById('pushEnableBtn');
+            var testBtn = document.getElementById('pushTestBtn');
+            var disBtn = document.getElementById('pushDisableBtn');
+            if (!statusEl) return;
+
+            if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+                statusEl.textContent = 'Push notifications are not supported on this browser (on iPhone, add CleanCrew to your Home Screen first).';
+                if (enBtn) enBtn.style.display = 'none';
+                if (testBtn) testBtn.style.display = 'none';
+                if (disBtn) disBtn.style.display = 'none';
+                return;
+            }
+
+            if (Notification.permission === 'denied') {
+                statusEl.textContent = 'Notifications are blocked in your browser settings. Allow notifications for cleancrewapp.com to enable alerts.';
+                if (enBtn) enBtn.style.display = 'none';
+                if (testBtn) testBtn.style.display = 'none';
+                if (disBtn) disBtn.style.display = 'none';
+                return;
+            }
+
+            Promise.all([
+                navigator.serviceWorker.ready.then(function(reg) { return reg.pushManager.getSubscription(); }).catch(function() { return null; }),
+                apiFetch('/push/status').then(function(r) { return r.ok ? r.json() : null; }).catch(function() { return null; })
+            ]).then(function(res) {
+                var sub = res[0];
+                var srv = res[1];
+                if (srv && !srv.configured) {
+                    statusEl.textContent = 'Push keys are not configured on the server yet.';
+                    if (enBtn) enBtn.disabled = true;
+                    return;
+                }
+                if (enBtn) enBtn.disabled = false;
+                if (sub) {
+                    statusEl.innerHTML = '<strong style="color:var(--green);">✓ Enabled on this device</strong>' + (srv && srv.count > 1 ? (' (' + srv.count + ' devices active)') : '');
+                    if (enBtn) enBtn.style.display = 'none';
+                    if (testBtn) testBtn.style.display = 'inline-flex';
+                    if (disBtn) disBtn.style.display = 'inline-flex';
+                } else {
+                    statusEl.textContent = 'Not enabled on this device yet.';
+                    if (enBtn) enBtn.style.display = 'inline-flex';
+                    if (testBtn) testBtn.style.display = 'none';
+                    if (disBtn) disBtn.style.display = 'none';
+                }
+            });
+        }
+
+        function enablePushNotifications() {
+            var enBtn = document.getElementById('pushEnableBtn');
+            if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+                showToast('Push notifications are not supported on this browser', 'error');
+                return;
+            }
+            if (enBtn) { enBtn.disabled = true; enBtn.textContent = 'Enabling…'; }
+
+            Notification.requestPermission().then(function(perm) {
+                if (perm !== 'granted') {
+                    throw new Error('Permission not granted');
+                }
+                return apiFetch('/push/vapid-key').then(function(r) { return r.json(); });
+            }).then(function(cfg) {
+                if (!cfg || !cfg.configured || !cfg.publicKey) {
+                    throw new Error('Server VAPID keys not configured yet');
+                }
+                return navigator.serviceWorker.ready.then(function(reg) {
+                    return reg.pushManager.subscribe({
+                        userVisibleOnly: true,
+                        applicationServerKey: urlBase64ToUint8Array(cfg.publicKey)
+                    });
+                });
+            }).then(function(sub) {
+                return apiFetch('/push/subscribe', {
+                    method: 'POST',
+                    body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub })
+                }).then(function(r) {
+                    if (!r.ok) return parseApiError(r);
+                    return r.json();
+                });
+            }).then(function() {
+                showToast('Push notifications enabled!', 'success');
+                if (enBtn) { enBtn.disabled = false; enBtn.textContent = 'Enable notifications'; }
+                refreshPushUI();
+            }).catch(function(e) {
+                if (enBtn) { enBtn.disabled = false; enBtn.textContent = 'Enable notifications'; }
+                showToast((e && e.message) || 'Could not enable notifications', 'error');
+                refreshPushUI();
+            });
+        }
+
+        function disablePushNotifications() {
+            if (!('serviceWorker' in navigator)) return;
+            navigator.serviceWorker.ready.then(function(reg) {
+                return reg.pushManager.getSubscription();
+            }).then(function(sub) {
+                if (!sub) return null;
+                var ep = sub.endpoint;
+                return sub.unsubscribe().then(function() {
+                    return apiFetch('/push/unsubscribe', {
+                        method: 'POST',
+                        body: JSON.stringify({ endpoint: ep })
+                    });
+                });
+            }).then(function() {
+                showToast('Notifications disabled on this device', 'success');
+                refreshPushUI();
+            }).catch(function(e) {
+                showToast((e && e.message) || 'Could not disable notifications', 'error');
+            });
+        }
+
+        function sendTestPushNotification() {
+            apiFetch('/push/test', { method: 'POST', body: '{}' })
+                .then(function(r) {
+                    if (!r.ok) return parseApiError(r);
+                    return r.json();
+                })
+                .then(function(d) {
+                    if (d && d.sent > 0) showToast('Test alert sent! Check your notifications.', 'success');
+                    else showToast('No active device subscription found — try re-enabling.', 'error');
+                })
+                .catch(function(e) {
+                    showToast((e && e.message) || 'Could not send test alert', 'error');
                 });
         }
